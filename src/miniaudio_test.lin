@@ -1,0 +1,594 @@
+@file:When(BuildTarget.IS_TEST)
+
+import core.atomic
+import std.ffi
+import std.fs
+import std.os
+import std.testing
+
+unsafe var gProcessCallbackFrames: atomic.I64 = atomic.I64.New(0)
+
+// --- Example @NoGC Real-Time Audio Callbacks ---
+
+@NoGC
+fun SilenceDataCallback(pDevice: ?*ma_device, pOutput: ?*ffi.CVoid, pInput: ?*ffi.CVoid, frameCount: ma_uint32) {
+	_ = pDevice
+	_ = pOutput
+	_ = pInput
+	_ = frameCount
+}
+
+@NoGC
+fun CountingEngineProcessCallback(pUserData: ?*ffi.CVoid, pFramesOut: ?*F32, frameCount: ma_uint64) {
+	_ = pUserData
+	_ = pFramesOut
+	unsafe {
+		_ = gProcessCallbackFrames.FetchAdd(frameCount as I64)
+	}
+}
+
+@NoGC
+fun NoopEngineProcessCallback(pUserData: ?*ffi.CVoid, pFramesOut: ?*F32, frameCount: ma_uint64) {
+	_ = pUserData
+	_ = pFramesOut
+	_ = frameCount
+}
+
+@NoGC
+fun NoopSoundEndCallback(pUserData: ?*ffi.CVoid, pSound: ?*ma_sound) {
+	_ = pUserData
+	_ = pSound
+}
+
+// --- Offline Unit Tests (always run, no native miniaudio library required) ---
+
+@Test
+fun TestConstantsAndValueTypes(t: ^testing.Test) {
+	t.Equal(MA_VERSION_MAJOR, 0)
+	t.Equal(MA_VERSION_MINOR, 11)
+	t.Equal(MA_VERSION_REVISION, 26)
+	t.Equal(MA_DEFAULT_CHANNELS, 2)
+	t.Equal(MA_DEFAULT_SAMPLE_RATE, 48000)
+	t.Equal(MA_ENGINE_MAX_LISTENERS, 4)
+
+	t.Equal(MA_SOUND_FLAG_STREAM, 0x00000001)
+	t.Equal(MA_SOUND_FLAG_DECODE, 0x00000002)
+	t.Equal(MA_SOUND_FLAG_LOOPING, 0x00000020)
+	t.Equal(MA_SOUND_FLAG_NO_SPATIALIZATION, 0x00004000)
+
+	let v = Version.New(0, 11, 26)
+	t.Equal(v.ToString(), "0.11.26")
+	t.Assert(v.AtLeast(0, 11, 0))
+	t.Assert(v.AtLeast(0, 11, 26))
+	t.Assert(!v.AtLeast(0, 11, 27))
+	t.Assert(!v.AtLeast(1, 0, 0))
+
+	let p = Vec3.New(1.5, -2.0, 3.25)
+	let raw = p.ToRaw()
+	let roundtrip = Vec3.FromRaw(raw)
+	t.Equal(roundtrip.x, 1.5 as F32)
+	t.Equal(roundtrip.y, -2.0 as F32)
+	t.Equal(roundtrip.z, 3.25 as F32)
+
+	let z = Vec3.Zero()
+	t.Equal(z.x, 0.0 as F32)
+	t.Equal(z.y, 0.0 as F32)
+	t.Equal(z.z, 0.0 as F32)
+
+	let c = Cone.New(0.5, 1.5, 0.25)
+	t.Equal(c.innerAngleRad, 0.5 as F32)
+	t.Equal(c.outerAngleRad, 1.5 as F32)
+	t.Equal(c.outerGain, 0.25 as F32)
+}
+
+@Test
+fun TestSampleFormatCalculations(t: ^testing.Test) {
+	t.Equal(BytesPerSample(ma_format_unknown), 0 as U32)
+	t.Equal(BytesPerSample(ma_format_u8), 1 as U32)
+	t.Equal(BytesPerSample(ma_format_s16), 2 as U32)
+	t.Equal(BytesPerSample(ma_format_s24), 3 as U32)
+	t.Equal(BytesPerSample(ma_format_s32), 4 as U32)
+	t.Equal(BytesPerSample(ma_format_f32), 4 as U32)
+
+	t.Equal(BytesPerFrame(ma_format_f32, 2), 8 as U32)
+	t.Equal(BytesPerFrame(ma_format_s16, 2), 4 as U32)
+	t.Equal(BytesPerFrame(ma_format_s24, 6), 18 as U32)
+}
+
+@Test
+fun TestErrorHandlingAndResultNames(t: ^testing.Test) {
+	t.Equal(ErrorCodeName(ERR_LIBRARY_NOT_FOUND), "ERR_LIBRARY_NOT_FOUND")
+	t.Equal(ErrorCodeName(ERR_SYMBOL_NOT_FOUND), "ERR_SYMBOL_NOT_FOUND")
+	t.Equal(ErrorCodeName(ERR_HANDLE_CLOSED), "ERR_HANDLE_CLOSED")
+	t.Equal(ErrorCodeName(ERR_INVALID_ARGUMENT), "ERR_INVALID_ARGUMENT")
+	t.Equal(ErrorCodeName(ERR_ALLOCATION_FAILED), "ERR_ALLOCATION_FAILED")
+	t.Equal(ErrorCodeName(ERR_MINIAUDIO_FAILURE), "ERR_MINIAUDIO_FAILURE")
+
+	t.Equal(ResultName(MA_SUCCESS), "MA_SUCCESS")
+	t.Equal(ResultName(MA_INVALID_ARGS), "MA_INVALID_ARGS")
+	t.Equal(ResultName(MA_DOES_NOT_EXIST), "MA_DOES_NOT_EXIST")
+	t.Equal(ResultName(MA_NO_DEVICE), "MA_NO_DEVICE")
+	t.Equal(ResultName(MA_DEVICE_NOT_STARTED), "MA_DEVICE_NOT_STARTED")
+
+	let missing = MiniaudioError.FromLoadError(LoadError.New(ERR_LIBRARY_NOT_FOUND, "missing miniaudio"))
+	t.Assert(missing.IsLibraryMissing())
+	t.Assert(!missing.IsHandleClosed())
+	t.Assert(missing.ToString().Contains("ERR_LIBRARY_NOT_FOUND"))
+
+	let closed = MiniaudioError.New(ERR_HANDLE_CLOSED, "engine closed")
+	t.Assert(closed.IsHandleClosed())
+	t.Assert(!closed.IsLibraryMissing())
+
+	let maErr = MiniaudioError.FromResult(MA_DOES_NOT_EXIST, "file not found")
+	t.Equal(maErr.code, ERR_MINIAUDIO_FAILURE)
+	t.Equal(maErr.maResult, MA_DOES_NOT_EXIST)
+	t.Assert(maErr.ToString().Contains("MA_DOES_NOT_EXIST"))
+}
+
+@Test
+fun TestConfigValidationAndNoGcCallbacks(t: ^testing.Test) {
+	let defEng = EngineConfig.Default()
+	match defEng.Validate() {
+		.Ok(_) => {}
+		.Err(e) => t.Fail("default EngineConfig should be valid: " + e.ToString())
+	}
+
+	var headless = EngineConfig.Headless(2, 48000)
+	headless.onProcess = .Some(ffi.CFunc.Of(NoopEngineProcessCallback))
+	headless.dataCallback = .Some(ffi.CFunc.Of(SilenceDataCallback))
+	match headless.Validate() {
+		.Ok(_) => {}
+		.Err(e) => t.Fail("headless EngineConfig should be valid: " + e.ToString())
+	}
+
+	var badListeners = EngineConfig.Default()
+	badListeners.listenerCount = 0
+	match badListeners.Validate() {
+		.Ok(_) => t.Fail("expected error for listenerCount == 0")
+		.Err(e) => t.Equal(e.code, ERR_INVALID_ARGUMENT)
+	}
+
+	var badNoDev = EngineConfig.Headless(0, 48000)
+	match badNoDev.Validate() {
+		.Ok(_) => t.Fail("expected error for noDevice with 0 channels")
+		.Err(e) => t.Equal(e.code, ERR_INVALID_ARGUMENT)
+	}
+
+	var devCfg = DeviceConfig.Playback(ma_format_f32, 2, 48000)
+	devCfg.dataCallback = .Some(ffi.CFunc.Of(SilenceDataCallback))
+	match devCfg.Validate() {
+		.Ok(_) => {}
+		.Err(e) => t.Fail("playback DeviceConfig should be valid: " + e.ToString())
+	}
+
+	let capCfg = DeviceConfig.Capture(ma_format_s16, 1, 16000)
+	match capCfg.Validate() {
+		.Ok(_) => {}
+		.Err(e) => t.Fail("capture DeviceConfig should be valid: " + e.ToString())
+	}
+
+	let dupCfg = DeviceConfig.Duplex(ma_format_f32, 2, 44100)
+	match dupCfg.Validate() {
+		.Ok(_) => {}
+		.Err(e) => t.Fail("duplex DeviceConfig should be valid: " + e.ToString())
+	}
+
+	var badDevType = DeviceConfig.Playback(ma_format_f32, 2, 48000)
+	badDevType.deviceType = 99
+	match badDevType.Validate() {
+		.Ok(_) => t.Fail("expected error for invalid deviceType")
+		.Err(e) => t.Equal(e.code, ERR_INVALID_ARGUMENT)
+	}
+
+	var badDevFmt = DeviceConfig.Playback(ma_format_count, 2, 48000)
+	match badDevFmt.Validate() {
+		.Ok(_) => t.Fail("expected error for invalid format")
+		.Err(e) => t.Equal(e.code, ERR_INVALID_ARGUMENT)
+	}
+
+	let endCb: SoundEndCallback = .Some(ffi.CFunc.Of(NoopSoundEndCallback))
+	match endCb {
+		.Some(_) => {}
+		.None => t.Fail("expected valid SoundEndCallback")
+	}
+}
+
+@Test
+fun TestReprCStructAbiLayouts(t: ^testing.Test) {
+	t.Equal(SizeOf[ma_vec3f](), 12)
+	t.Equal(SizeOf[ma_engine_config](), 264)
+	t.Equal(SizeOf[ma_device_config](), 296)
+	t.Equal(OffsetOf[ma_device_config]("deviceType"), 0)
+	t.Equal(OffsetOf[ma_device_config]("sampleRate"), 4)
+	t.Equal(OffsetOf[ma_device_config]("dataCallback"), 32)
+	t.Equal(OffsetOf[ma_device_config]("pUserData"), 56)
+	t.Equal(OffsetOf[ma_engine_config]("listenerCount"), 56)
+	t.Equal(OffsetOf[ma_engine_config]("channels"), 60)
+	t.Equal(OffsetOf[ma_engine_config]("sampleRate"), 64)
+	t.Equal(OffsetOf[ma_engine_config]("noAutoStart"), 128)
+	t.Equal(OffsetOf[ma_engine_config]("noDevice"), 132)
+}
+
+@Test
+fun TestLibraryPathResolution(t: ^testing.Test) {
+	let win = ResolveLibraryCandidates("C:\\custom\\miniaudio.dll", "env_ma.dll", "windows")
+	t.Assert(win.Len() >= 3)
+	t.Equal(win[0], "C:\\custom\\miniaudio.dll")
+	t.Equal(win[1], "env_ma.dll")
+
+	let linux = ResolveLibraryCandidates("", "", "linux")
+	t.Assert(linux.Len() >= 2)
+	t.Equal(linux[0], "libminiaudio.so")
+
+	let mac = ResolveLibraryCandidates("", "/opt/libminiaudio.dylib", "macos")
+	t.Assert(mac.Len() >= 2)
+	t.Equal(mac[0], "/opt/libminiaudio.dylib")
+
+	// IsAvailable() must never panic even when no shared library is installed.
+	let avail = IsAvailable()
+	if avail {
+		t.Assert(LoadedLibraryPath().Len() > 0)
+	}
+
+	// When no library is available in the environment, InitWithLib must return ERR_LIBRARY_NOT_FOUND cleanly.
+	if !avail {
+		match Engine.InitWithLib(EngineConfig.Headless(2, 48000), "__nonexistent_miniaudio_lib__") {
+			.Ok(eng) => {
+				eng.Close()
+				t.Fail("expected library load failure when miniaudio is unavailable")
+			}
+			.Err(e) => t.Assert(e.IsLibraryMissing())
+		}
+	}
+}
+
+// --- End-to-End Native Tests (auto-run when miniaudio shared library is available) ---
+
+fun AbsF32(v: F32) -> F32 {
+	if v < 0.0 { return -v }
+	v
+}
+
+@Test
+fun TestNativeVersionAndUtilities(t: ^testing.Test) {
+	if !IsAvailable() { return }
+
+	match VersionNumber() {
+		.Ok(v) => t.Assert(v.AtLeast(0, 11, 0))
+		.Err(e) => t.Fail("VersionNumber failed: " + e.ToString())
+	}
+
+	match VersionString() {
+		.Ok(s) => t.Assert(s.Len() > 0)
+		.Err(e) => t.Fail("VersionString failed: " + e.ToString())
+	}
+
+	match ResultDescription(MA_SUCCESS) {
+		.Ok(desc) => t.Assert(desc.Len() > 0)
+		.Err(e) => t.Fail("ResultDescription failed: " + e.ToString())
+	}
+
+	match VolumeLinearToDb(1.0) {
+		.Ok(db) => t.Assert(AbsF32(db) < 0.001)
+		.Err(e) => t.Fail("VolumeLinearToDb failed: " + e.ToString())
+	}
+
+	match VolumeDbToLinear(0.0) {
+		.Ok(lin) => t.Assert(AbsF32(lin - 1.0) < 0.001)
+		.Err(e) => t.Fail("VolumeDbToLinear failed: " + e.ToString())
+	}
+}
+
+@Test
+fun TestHeadlessEngineLifecycleAndSpatialization(t: ^testing.Test) {
+	if !IsAvailable() { return }
+
+	let cfg = EngineConfig.Headless(2, 48000)
+	let engine = match Engine.Init(cfg) {
+		.Ok(e) => e
+		.Err(e) => {
+			t.Fail("Engine.Init(Headless) failed: " + e.ToString())
+			return
+		}
+	}
+	defer engine.Close()
+
+	t.Assert(!engine.IsClosed())
+	match engine.Channels() {
+		.Ok(ch) => t.Equal(ch, 2 as U32)
+		.Err(e) => t.Fail("Channels failed: " + e.ToString())
+	}
+	match engine.SampleRate() {
+		.Ok(sr) => t.Equal(sr, 48000 as U32)
+		.Err(e) => t.Fail("SampleRate failed: " + e.ToString())
+	}
+	match engine.ListenerCount() {
+		.Ok(cnt) => t.Equal(cnt, 1 as U32)
+		.Err(e) => t.Fail("ListenerCount failed: " + e.ToString())
+	}
+
+	// Master volume & gain dB
+	match engine.SetVolume(0.5) {
+		.Ok(_) => {}
+		.Err(e) => t.Fail("SetVolume failed: " + e.ToString())
+	}
+	match engine.Volume() {
+		.Ok(v) => t.Assert(AbsF32(v - 0.5) < 0.01)
+		.Err(e) => t.Fail("Volume failed: " + e.ToString())
+	}
+
+	// Listener 3D spatialization roundtrip
+	match engine.SetListenerPosition(0, Vec3.New(1.0, 2.0, -3.0)) {
+		.Ok(_) => {}
+		.Err(e) => t.Fail("SetListenerPosition failed: " + e.ToString())
+	}
+	match engine.ListenerPosition(0) {
+		.Ok(pos) => {
+			t.Assert(AbsF32(pos.x - 1.0) < 0.001)
+			t.Assert(AbsF32(pos.y - 2.0) < 0.001)
+			t.Assert(AbsF32(pos.z + 3.0) < 0.001)
+		}
+		.Err(e) => t.Fail("ListenerPosition failed: " + e.ToString())
+	}
+
+	match engine.SetListenerDirection(0, Vec3.New(0.0, 0.0, -1.0)) {
+		.Ok(_) => {}
+		.Err(e) => t.Fail("SetListenerDirection failed: " + e.ToString())
+	}
+	match engine.SetListenerVelocity(0, Vec3.New(0.5, 0.0, 0.0)) {
+		.Ok(_) => {}
+		.Err(e) => t.Fail("SetListenerVelocity failed: " + e.ToString())
+	}
+	match engine.SetListenerWorldUp(0, Vec3.New(0.0, 1.0, 0.0)) {
+		.Ok(_) => {}
+		.Err(e) => t.Fail("SetListenerWorldUp failed: " + e.ToString())
+	}
+	match engine.SetListenerCone(0, Cone.New(0.5, 1.5, 0.3)) {
+		.Ok(_) => {}
+		.Err(e) => t.Fail("SetListenerCone failed: " + e.ToString())
+	}
+	match engine.ListenerCone(0) {
+		.Ok(cone) => {
+			t.Assert(AbsF32(cone.innerAngleRad - 0.5) < 0.001)
+			t.Assert(AbsF32(cone.outerAngleRad - 1.5) < 0.001)
+			t.Assert(AbsF32(cone.outerGain - 0.3) < 0.001)
+		}
+		.Err(e) => t.Fail("ListenerCone failed: " + e.ToString())
+	}
+
+	// Offline PCM mixing read (when idle with no playing sounds, miniaudio may return 0 frames).
+	match engine.ReadPcmFramesF32(128) {
+		.Ok(samples) => t.Assert(samples.Len() <= 256)
+		.Err(e) => t.Fail("ReadPcmFramesF32 failed: " + e.ToString())
+	}
+
+	// Nonexistent sound file must fail gracefully
+	match engine.LoadSound("__nonexistent_audio_file__.wav", MA_SOUND_FLAG_DECODE as U32) {
+		.Ok(s) => {
+			s.Close()
+			t.Fail("expected error loading nonexistent wav")
+		}
+		.Err(e) => t.Equal(e.code, ERR_MINIAUDIO_FAILURE)
+	}
+
+	// Close idempotency and post-close guard
+	engine.Close()
+	engine.Close()
+	t.Assert(engine.IsClosed())
+	match engine.Volume() {
+		.Ok(_) => t.Fail("expected ERR_HANDLE_CLOSED after engine.Close()")
+		.Err(e) => t.Assert(e.IsHandleClosed())
+	}
+}
+
+fun PushU16LE(buf: List[U8], v: U32) {
+	buf.Push((v & 0xFF) as U8)
+	buf.Push((v >> 8 & 0xFF) as U8)
+}
+
+fun PushU32LE(buf: List[U8], v: U32) {
+	buf.Push((v & 0xFF) as U8)
+	buf.Push((v >> 8 & 0xFF) as U8)
+	buf.Push((v >> 16 & 0xFF) as U8)
+	buf.Push((v >> 24 & 0xFF) as U8)
+}
+
+fun BuildTinyWavBytes(frameCount: U32) -> List[U8] {
+	let dataBytes = frameCount * 2
+	let riffSize = 36 + dataBytes
+	let wav: List[U8] = [0x52, 0x49, 0x46, 0x46]
+	// "RIFF"
+	PushU32LE(wav, riffSize)
+	// "WAVEfmt "
+	wav.Push(0x57)
+	wav.Push(0x41)
+	wav.Push(0x56)
+	wav.Push(0x45)
+	wav.Push(0x66)
+	wav.Push(0x6D)
+	wav.Push(0x74)
+	wav.Push(0x20)
+	PushU32LE(wav, 16) // fmt chunk size
+	PushU16LE(wav, 1) // PCM
+	PushU16LE(wav, 1) // mono
+	PushU32LE(wav, 48000) // sample rate
+	PushU32LE(wav, 96000) // byte rate
+	PushU16LE(wav, 2) // block align
+	PushU16LE(wav, 16) // bits per sample
+	// "data"
+	wav.Push(0x64)
+	wav.Push(0x61)
+	wav.Push(0x74)
+	wav.Push(0x61)
+	PushU32LE(wav, dataBytes)
+	var i: U32 = 0
+	for i < frameCount {
+		let sample: U32 = if i % 2 == 0 { 1000 } else { 0 }
+		PushU16LE(wav, sample)
+		i += 1
+	}
+	wav
+}
+
+@Test
+fun TestNativeSoundAndNoGcProcessCallback(t: ^testing.Test) {
+	if !IsAvailable() { return }
+
+	// Verify @NoGC onProcess callback actually fires from miniaudio's native mixing engine.
+	unsafe {
+		gProcessCallbackFrames.Store(0)
+	}
+	var cfg = EngineConfig.Headless(2, 48000)
+	cfg.onProcess = .Some(ffi.CFunc.Of(CountingEngineProcessCallback))
+	let engine = match Engine.Init(cfg) {
+		.Ok(e) => e
+		.Err(e) => {
+			t.Fail("Engine.Init with onProcess failed: " + e.ToString())
+			return
+		}
+	}
+	defer engine.Close()
+
+	// Write a tiny valid WAV file to temp dir and test Sound APIs end-to-end.
+	let tmpDir = match os.LookupEnv("TEMP") {
+		.Some(v) => v
+		.None => match os.LookupEnv("TMPDIR") {
+			.Some(v) => v
+			.None => "/tmp"
+		}
+	}
+	let wavPath = tmpDir + "/lin_miniaudio_test_tone.wav"
+	let wavBytes = BuildTinyWavBytes(256)
+	match fs.WriteBytes(wavPath, wavBytes) {
+		.Ok(_) => {}
+		.Err(_) => {
+			t.Fail("failed to write temporary WAV test file")
+			return
+		}
+	}
+	defer {
+		_ = fs.Remove(wavPath)
+	}
+
+	let sound = match engine.LoadSound(wavPath, MA_SOUND_FLAG_DECODE as U32) {
+
+		.Ok(s) => s
+		.Err(e) => {
+			t.Fail("LoadSound failed: " + e.ToString())
+			return
+		}
+	}
+
+	defer sound.Close()
+
+	match sound.LengthInPcmFrames() {
+		.Ok(len) => t.Equal(len, 256 as U64)
+		.Err(e) => t.Fail("LengthInPcmFrames failed: " + e.ToString())
+	}
+	match sound.SetVolume(0.75) {
+		.Ok(_) => {}
+		.Err(e) => t.Fail("SetVolume failed: " + e.ToString())
+	}
+	match sound.Volume() {
+		.Ok(v) => t.Assert(AbsF32(v - 0.75) < 0.01)
+		.Err(e) => t.Fail("Volume failed: " + e.ToString())
+	}
+	match sound.SetPan(-0.25) {
+		.Ok(_) => {}
+		.Err(e) => t.Fail("SetPan failed: " + e.ToString())
+	}
+	match sound.Pan() {
+		.Ok(p) => t.Assert(AbsF32(p + 0.25) < 0.01)
+		.Err(e) => t.Fail("Pan failed: " + e.ToString())
+	}
+	match sound.SetPitch(1.25) {
+		.Ok(_) => {}
+		.Err(e) => t.Fail("SetPitch failed: " + e.ToString())
+	}
+	match sound.Pitch() {
+		.Ok(p) => t.Assert(AbsF32(p - 1.25) < 0.01)
+		.Err(e) => t.Fail("Pitch failed: " + e.ToString())
+	}
+	match sound.SetLooping(true) {
+		.Ok(_) => {}
+		.Err(e) => t.Fail("SetLooping failed: " + e.ToString())
+	}
+	match sound.IsLooping() {
+		.Ok(looping) => t.Assert(looping)
+		.Err(e) => t.Fail("IsLooping failed: " + e.ToString())
+	}
+
+	// 3D spatialization roundtrip on Sound
+	match sound.SetSpatializationEnabled(true) {
+		.Ok(_) => {}
+		.Err(e) => t.Fail("SetSpatializationEnabled failed: " + e.ToString())
+	}
+	match sound.SetPosition(Vec3.New(3.0, 4.0, 5.0)) {
+		.Ok(_) => {}
+		.Err(e) => t.Fail("SetPosition failed: " + e.ToString())
+	}
+	match sound.Position() {
+		.Ok(pos) => {
+			t.Assert(AbsF32(pos.x - 3.0) < 0.001)
+			t.Assert(AbsF32(pos.y - 4.0) < 0.001)
+			t.Assert(AbsF32(pos.z - 5.0) < 0.001)
+		}
+		.Err(e) => t.Fail("Position failed: " + e.ToString())
+	}
+	match sound.SetAttenuationModel(ma_attenuation_model_linear) {
+		.Ok(_) => {}
+		.Err(e) => t.Fail("SetAttenuationModel failed: " + e.ToString())
+	}
+	match sound.AttenuationModel() {
+		.Ok(m) => t.Equal(m, ma_attenuation_model_linear)
+		.Err(e) => t.Fail("AttenuationModel failed: " + e.ToString())
+	}
+	match sound.SetPositioning(ma_positioning_relative) {
+		.Ok(_) => {}
+		.Err(e) => t.Fail("SetPositioning failed: " + e.ToString())
+	}
+	match sound.Positioning() {
+		.Ok(p) => t.Equal(p, ma_positioning_relative)
+		.Err(e) => t.Fail("Positioning failed: " + e.ToString())
+	}
+	match sound.SetRolloff(2.0) {
+		.Ok(_) => {}
+		.Err(e) => t.Fail("SetRolloff failed: " + e.ToString())
+	}
+	match sound.Rolloff() {
+		.Ok(r) => t.Assert(AbsF32(r - 2.0) < 0.001)
+		.Err(e) => t.Fail("Rolloff failed: " + e.ToString())
+	}
+
+	// Start playback, mix frames, clone, stop, and close
+	match sound.Start() {
+		.Ok(_) => {}
+		.Err(e) => t.Fail("Start failed: " + e.ToString())
+	}
+	match sound.IsPlaying() {
+		.Ok(playing) => t.Assert(playing)
+		.Err(e) => t.Fail("IsPlaying failed: " + e.ToString())
+	}
+	match engine.ReadPcmFramesF32(64) {
+		.Ok(samples) => t.Equal(samples.Len(), 128)
+		.Err(e) => t.Fail("ReadPcmFramesF32 during playback failed: " + e.ToString())
+	}
+	let cbFrames = unsafe gProcessCallbackFrames.Load()
+	t.Assert(cbFrames >= 64)
+	let cloned = match sound.Clone(MA_SOUND_FLAG_NO_SPATIALIZATION as U32) {
+		.Ok(c) => c
+		.Err(e) => {
+			t.Fail("Clone failed: " + e.ToString())
+			return
+		}
+	}
+	cloned.Close()
+	t.Assert(cloned.IsClosed())
+
+	match sound.Stop() {
+		.Ok(_) => {}
+		.Err(e) => t.Fail("Stop failed: " + e.ToString())
+	}
+	sound.Close()
+	t.Assert(sound.IsClosed())
+}

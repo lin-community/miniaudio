@@ -1,0 +1,1352 @@
+//! Idiomatic high-level and low-level Lin wrappers for `miniaudio` built on `src/raw.lin`.
+//!
+//! ## Real-Time Audio Callback `@NoGC` Constraint
+//! Any callback invoked from miniaudio's real-time audio thread (`AudioDataCallback`,
+//! `EngineProcessCallback`, `SoundEndCallback`) **MUST** be annotated with `@NoGC` and
+//! avoid GC allocations, locks, blocking I/O, or heap-allocating `String`/`List` operations.
+
+import std.ffi
+
+// --- Error Codes & Structured Error ---
+
+pub const ERR_HANDLE_CLOSED: I32 = -1000
+pub const ERR_INVALID_ARGUMENT: I32 = -1001
+pub const ERR_ALLOCATION_FAILED: I32 = -1002
+pub const ERR_MINIAUDIO_FAILURE: I32 = -1003
+
+/// Structured error type returned by `miniaudio` wrapper APIs.
+pub struct MiniaudioError {
+	pub code: I32
+	pub maResult: ma_result
+	pub message: String
+}
+
+def MiniaudioError {
+	pub fun New(code: I32, message: String) -> MiniaudioError {
+		MiniaudioError{ code: code; maResult: MA_SUCCESS; message: message }
+	}
+
+	pub fun FromLoadError(err: LoadError) -> MiniaudioError {
+		MiniaudioError{ code: err.code; maResult: MA_SUCCESS; message: err.message }
+	}
+
+	pub fun FromResult(result: ma_result, detail: String) -> MiniaudioError {
+		MiniaudioError{ code: ERR_MINIAUDIO_FAILURE; maResult: result; message: detail }
+	}
+
+	pub fun IsLibraryMissing(self) -> Bool {
+		self.code == ERR_LIBRARY_NOT_FOUND || self.code == ERR_SYMBOL_NOT_FOUND
+	}
+
+	pub fun IsHandleClosed(self) -> Bool {
+		self.code == ERR_HANDLE_CLOSED
+	}
+
+	pub fun ToString(self) -> String {
+		if self.code == ERR_MINIAUDIO_FAILURE {
+			return ResultName(self.maResult) + ": " + self.message
+		}
+		ErrorCodeName(self.code) + ": " + self.message
+	}
+}
+
+/// Returns a human-readable identifier for a wrapper error code.
+pub fun ErrorCodeName(code: I32) -> String {
+	if code == ERR_LIBRARY_NOT_FOUND { return "ERR_LIBRARY_NOT_FOUND" }
+	if code == ERR_SYMBOL_NOT_FOUND { return "ERR_SYMBOL_NOT_FOUND" }
+	if code == ERR_HANDLE_CLOSED { return "ERR_HANDLE_CLOSED" }
+	if code == ERR_INVALID_ARGUMENT { return "ERR_INVALID_ARGUMENT" }
+	if code == ERR_ALLOCATION_FAILED { return "ERR_ALLOCATION_FAILED" }
+	if code == ERR_MINIAUDIO_FAILURE { return "ERR_MINIAUDIO_FAILURE" }
+	"ERR_UNKNOWN"
+}
+
+/// Returns a human-readable identifier for common `ma_result` codes (offline, no library required).
+pub fun ResultName(result: ma_result) -> String {
+	if result == MA_SUCCESS { return "MA_SUCCESS" }
+	if result == MA_ERROR { return "MA_ERROR" }
+	if result == MA_INVALID_ARGS { return "MA_INVALID_ARGS" }
+	if result == MA_INVALID_OPERATION { return "MA_INVALID_OPERATION" }
+	if result == MA_OUT_OF_MEMORY { return "MA_OUT_OF_MEMORY" }
+	if result == MA_OUT_OF_RANGE { return "MA_OUT_OF_RANGE" }
+	if result == MA_ACCESS_DENIED { return "MA_ACCESS_DENIED" }
+	if result == MA_DOES_NOT_EXIST { return "MA_DOES_NOT_EXIST" }
+	if result == MA_INVALID_FILE { return "MA_INVALID_FILE" }
+	if result == MA_AT_END { return "MA_AT_END" }
+	if result == MA_BUSY { return "MA_BUSY" }
+	if result == MA_IO_ERROR { return "MA_IO_ERROR" }
+	if result == MA_UNAVAILABLE { return "MA_UNAVAILABLE" }
+	if result == MA_NOT_IMPLEMENTED { return "MA_NOT_IMPLEMENTED" }
+	if result == MA_INVALID_DATA { return "MA_INVALID_DATA" }
+	if result == MA_FORMAT_NOT_SUPPORTED { return "MA_FORMAT_NOT_SUPPORTED" }
+	if result == MA_DEVICE_TYPE_NOT_SUPPORTED {
+		return "MA_DEVICE_TYPE_NOT_SUPPORTED"
+	}
+	if result == MA_SHARE_MODE_NOT_SUPPORTED {
+		return "MA_SHARE_MODE_NOT_SUPPORTED"
+	}
+	if result == MA_NO_BACKEND { return "MA_NO_BACKEND" }
+	if result == MA_NO_DEVICE { return "MA_NO_DEVICE" }
+	if result == MA_API_NOT_FOUND { return "MA_API_NOT_FOUND" }
+	if result == MA_INVALID_DEVICE_CONFIG { return "MA_INVALID_DEVICE_CONFIG" }
+	if result == MA_DEVICE_NOT_INITIALIZED { return "MA_DEVICE_NOT_INITIALIZED" }
+	if result == MA_DEVICE_ALREADY_INITIALIZED {
+		return "MA_DEVICE_ALREADY_INITIALIZED"
+	}
+	if result == MA_DEVICE_NOT_STARTED { return "MA_DEVICE_NOT_STARTED" }
+	if result == MA_DEVICE_NOT_STOPPED { return "MA_DEVICE_NOT_STOPPED" }
+	if result == MA_FAILED_TO_INIT_BACKEND { return "MA_FAILED_TO_INIT_BACKEND" }
+	if result == MA_FAILED_TO_OPEN_BACKEND_DEVICE {
+		return "MA_FAILED_TO_OPEN_BACKEND_DEVICE"
+	}
+	if result == MA_FAILED_TO_START_BACKEND_DEVICE {
+		return "MA_FAILED_TO_START_BACKEND_DEVICE"
+	}
+	if result == MA_FAILED_TO_STOP_BACKEND_DEVICE {
+		return "MA_FAILED_TO_STOP_BACKEND_DEVICE"
+	}
+	"MA_RESULT_UNKNOWN"
+}
+
+// --- Real-Time Audio Callback Type Aliases (@NoGC Required) ---
+
+/// Low-level audio device data callback invoked on the real-time audio thread.
+///
+/// **Real-Time `@NoGC` Constraint**: The function passed here MUST be annotated with `@NoGC`
+/// and must not allocate GC-managed memory, acquire blocking locks, or perform blocking I/O.
+pub type AudioDataCallback = ma_device_data_proc
+
+/// Engine post-mix callback invoked on the audio thread at the end of `ma_engine_read_pcm_frames`.
+///
+/// **Real-Time `@NoGC` Constraint**: MUST be annotated with `@NoGC` and avoid GC allocations or blocking.
+pub type EngineProcessCallback = ma_engine_process_proc
+
+/// Sound completion callback invoked on the audio thread when a sound reaches its end.
+///
+/// **Real-Time `@NoGC` Constraint**: MUST be annotated with `@NoGC`. Do NOT call `Close()`/`Stop()`/`Start()`
+/// on the sound directly from inside this callback; signal another thread via an atomic flag instead.
+pub type SoundEndCallback = ma_sound_end_proc
+
+/// Device state notification callback.
+pub type DeviceNotificationCallback = ma_device_notification_proc
+
+// --- Value Types & Offline Helpers ---
+
+/// Semantic version returned by `VersionNumber()`.
+pub struct Version {
+	pub major: U32
+	pub minor: U32
+	pub revision: U32
+}
+
+def Version {
+	pub fun New(major: U32, minor: U32, revision: U32) -> Version {
+		Version{ major: major; minor: minor; revision: revision }
+	}
+
+	pub fun AtLeast(self, major: U32, minor: U32, revision: U32) -> Bool {
+		if self.major != major { return self.major > major }
+		if self.minor != minor { return self.minor > minor }
+		self.revision >= revision
+	}
+
+	pub fun ToString(self) -> String {
+		U32ToString(self.major) + "." + U32ToString(self.minor) + "." + U32ToString(self.revision)
+	}
+}
+
+/// 3D vector for listener and sound spatialization (position, direction, velocity, world up).
+pub struct Vec3 {
+	pub x: F32
+	pub y: F32
+	pub z: F32
+}
+
+def Vec3 {
+	pub fun New(x: F32, y: F32, z: F32) -> Vec3 {
+		Vec3{ x: x; y: y; z: z }
+	}
+
+	pub fun Zero() -> Vec3 {
+		Vec3{ x: 0.0; y: 0.0; z: 0.0 }
+	}
+
+	pub fun ToRaw(self) -> ma_vec3f {
+		ma_vec3f{ x: self.x; y: self.y; z: self.z }
+	}
+
+	pub fun FromRaw(raw: ma_vec3f) -> Vec3 {
+		Vec3{ x: raw.x; y: raw.y; z: raw.z }
+	}
+}
+
+/// Directional attenuation cone parameters for a listener or spatialized sound.
+pub struct Cone {
+	pub innerAngleRad: F32
+	pub outerAngleRad: F32
+	pub outerGain: F32
+}
+
+def Cone {
+	pub fun New(innerAngleRad: F32, outerAngleRad: F32, outerGain: F32) -> Cone {
+		Cone{
+			innerAngleRad: innerAngleRad
+			outerAngleRad: outerAngleRad
+			outerGain: outerGain
+		}
+	}
+}
+
+/// Returns the sample size in bytes for a `ma_format` (pure Lin, no native library required).
+pub fun BytesPerSample(format: ma_format) -> U32 {
+	if format == ma_format_u8 { return 1 }
+	if format == ma_format_s16 { return 2 }
+	if format == ma_format_s24 { return 3 }
+	if format == ma_format_s32 { return 4 }
+	if format == ma_format_f32 { return 4 }
+	0
+}
+
+/// Returns the frame size in bytes for `format` and `channels` (pure Lin, no native library required).
+pub fun BytesPerFrame(format: ma_format, channels: U32) -> U32 {
+	BytesPerSample(format) * channels
+}
+
+// --- Internal Helpers ---
+
+const ENGINE_STORAGE_BYTES: I64 = 4096
+const SOUND_STORAGE_BYTES: I64 = 4096
+const DEVICE_STORAGE_BYTES: I64 = 8192
+
+fun DigitStr(d: U32) -> String {
+	if d == 0 { return "0" }
+	if d == 1 { return "1" }
+	if d == 2 { return "2" }
+	if d == 3 { return "3" }
+	if d == 4 { return "4" }
+	if d == 5 { return "5" }
+	if d == 6 { return "6" }
+	if d == 7 { return "7" }
+	if d == 8 { return "8" }
+	"9"
+}
+
+fun U32ToString(v: U32) -> String {
+	if v == 0 { return "0" }
+	var out = ""
+	var n = v
+	for n > 0 {
+		out = DigitStr(n % 10) + out
+		n /= 10
+	}
+	out
+}
+
+fun LoadMiniaudioApi(libPath: String) -> ^Api ! MiniaudioError {
+	match LoadApi(libPath) {
+		.Ok(api) => .Ok(api)
+		.Err(e) => .Err(MiniaudioError.FromLoadError(e))
+	}
+}
+
+fun AllocZeroed(byteCount: I64) -> *ffi.CVoid {
+	let ptr = unsafe ffi.AllocBytes(byteCount)
+	let bytes = ptr as *U8
+	var i: I64 = 0
+	for i < byteCount {
+		unsafe {
+			bytes[i] = 0 as U8
+		}
+		i += 1
+	}
+	ptr
+}
+
+fun CheckResult(api: ^Api, res: ma_result, op: String) -> Unit ! MiniaudioError {
+	if res == MA_SUCCESS { return .Ok(.()) }
+	let desc = match api.ma_result_description(res) {
+		.Some(p) => unsafe ffi.StringFromC(p)
+		.None => ResultName(res)
+	}
+	.Err(MiniaudioError.FromResult(res, op + ": " + desc))
+}
+
+// --- Library Info & Utilities ---
+
+/// Queries the loaded miniaudio library version numbers.
+pub fun VersionNumber() -> Version ! MiniaudioError {
+	let api = try LoadMiniaudioApi("")
+	var major: ma_uint32 = 0
+	var minor: ma_uint32 = 0
+	var revision: ma_uint32 = 0
+	api.ma_version(.Some(unsafe &major), .Some(unsafe &minor), .Some(unsafe &revision))
+	.Ok(Version.New(major, minor, revision))
+}
+
+/// Queries the loaded miniaudio library version string (e.g. `"0.11.26"`).
+pub fun VersionString() -> String ! MiniaudioError {
+	let api = try LoadMiniaudioApi("")
+	match api.ma_version_string() {
+		.Some(p) => .Ok(unsafe ffi.StringFromC(p))
+		.None => .Err(MiniaudioError.New(ERR_MINIAUDIO_FAILURE, "ma_version_string returned null"))
+	}
+}
+
+/// Queries miniaudio's native human-readable description for a `ma_result` code.
+pub fun ResultDescription(result: ma_result) -> String ! MiniaudioError {
+	let api = try LoadMiniaudioApi("")
+	match api.ma_result_description(result) {
+		.Some(p) => .Ok(unsafe ffi.StringFromC(p))
+		.None => .Ok(ResultName(result))
+	}
+}
+
+/// Converts a linear volume factor to decibels using miniaudio.
+pub fun VolumeLinearToDb(linear: F32) -> F32 ! MiniaudioError {
+	let api = try LoadMiniaudioApi("")
+	.Ok(api.ma_volume_linear_to_db(linear))
+}
+
+/// Converts a decibel gain value to a linear volume factor using miniaudio.
+pub fun VolumeDbToLinear(gainDb: F32) -> F32 ! MiniaudioError {
+	let api = try LoadMiniaudioApi("")
+	.Ok(api.ma_volume_db_to_linear(gainDb))
+}
+
+// --- High-Level Engine Configuration & Engine ---
+
+/// High-level configuration for `Engine.Init`.
+pub struct EngineConfig {
+	pub channels: U32
+	pub sampleRate: U32
+	pub listenerCount: U32
+	pub periodSizeInFrames: U32
+	pub periodSizeInMilliseconds: U32
+	pub noAutoStart: Bool
+	pub noDevice: Bool
+	/// Optional custom low-level audio callback. MUST be `@NoGC`.
+	pub dataCallback: AudioDataCallback
+	/// Optional post-mix callback fired from the audio thread. MUST be `@NoGC`.
+	pub onProcess: EngineProcessCallback
+	pub processUserData: ?*ffi.CVoid
+}
+
+def EngineConfig {
+	/// Default audio engine configuration (uses system default playback device and auto-starts).
+	pub fun Default() -> EngineConfig {
+		EngineConfig{
+			channels: 0
+			sampleRate: 0
+			listenerCount: 1
+			periodSizeInFrames: 0
+			periodSizeInMilliseconds: 0
+			noAutoStart: false
+			noDevice: false
+			dataCallback: .None
+			onProcess: .None
+			processUserData: .None
+		}
+	}
+
+	/// Headless/offline engine configuration (`noDevice = true`) suitable for offline rendering and CI tests.
+
+	pub fun Headless(channels: U32, sampleRate: U32) -> EngineConfig {
+		EngineConfig{
+			channels: channels
+			sampleRate: sampleRate
+			listenerCount: 1
+			periodSizeInFrames: 0
+			periodSizeInMilliseconds: 0
+			noAutoStart: false
+			noDevice: true
+			dataCallback: .None
+			onProcess: .None
+			processUserData: .None
+		}
+	}
+
+	/// Validates configuration fields before calling into native miniaudio.
+
+	pub fun Validate(self) -> Unit ! MiniaudioError {
+		if self.listenerCount == 0 || self.listenerCount > MA_ENGINE_MAX_LISTENERS as U32 {
+			return .Err(MiniaudioError.New(ERR_INVALID_ARGUMENT, "listenerCount must be between 1 and MA_ENGINE_MAX_LISTENERS"))
+		}
+		if self.channels > MA_MAX_CHANNELS as U32 {
+			return .Err(MiniaudioError.New(ERR_INVALID_ARGUMENT, "channels exceeds MA_MAX_CHANNELS"))
+		}
+		if self.noDevice {
+			if self.channels == 0 {
+				return .Err(MiniaudioError.New(ERR_INVALID_ARGUMENT, "noDevice engine requires explicit non-zero channels"))
+			}
+			if self.sampleRate == 0 {
+				return .Err(MiniaudioError.New(ERR_INVALID_ARGUMENT, "noDevice engine requires explicit non-zero sampleRate"))
+			}
+		}
+		.Ok(.())
+	}
+}
+
+struct EngineState {
+	api: ^Api
+	ptr: ?*ma_engine
+	closed: Bool
+}
+
+/// High-level miniaudio audio engine supporting mixing, sounds, and 3D spatialization.
+///
+/// Use `defer engine.Close()` to guarantee deterministic cleanup.
+pub struct Engine {
+	state: ^EngineState
+}
+
+def Engine {
+	/// Initializes an engine with default settings (system playback device).
+	pub fun InitDefault() -> Engine ! MiniaudioError {
+		Engine.Init(EngineConfig.Default())
+	}
+
+	/// Initializes an engine with the given configuration using default library resolution.
+
+	pub fun Init(config: EngineConfig) -> Engine ! MiniaudioError {
+		Engine.InitWithLib(config, "")
+	}
+
+	/// Initializes an engine with an explicit shared library path override.
+
+	pub fun InitWithLib(config: EngineConfig, libPath: String) -> Engine ! MiniaudioError {
+		try config.Validate()
+		let api = try LoadMiniaudioApi(libPath)
+
+		var rawCfg = api.ma_engine_config_init()
+		rawCfg.listenerCount = config.listenerCount
+		rawCfg.channels = config.channels
+		rawCfg.sampleRate = config.sampleRate
+		rawCfg.periodSizeInFrames = config.periodSizeInFrames
+		rawCfg.periodSizeInMilliseconds = config.periodSizeInMilliseconds
+		rawCfg.noAutoStart = if config.noAutoStart { MA_TRUE as U32 } else { MA_FALSE as U32 }
+		rawCfg.noDevice = if config.noDevice { MA_TRUE as U32 } else { MA_FALSE as U32 }
+		rawCfg.dataCallback = config.dataCallback
+		rawCfg.onProcess = config.onProcess
+		rawCfg.pProcessUserData = config.processUserData
+
+		let storage = AllocZeroed(ENGINE_STORAGE_BYTES)
+		let enginePtr = storage as *ma_engine
+		let res = api.ma_engine_init(.Some(unsafe &rawCfg), .Some(enginePtr))
+		if res != MA_SUCCESS {
+			unsafe ffi.Free(storage)
+			try CheckResult(api, res, "ma_engine_init")
+		}
+
+		.Ok(Engine{
+			state: box EngineState{ api: api; ptr: .Some(enginePtr); closed: false }
+		})
+	}
+
+	fun RequirePtr(self) -> *ma_engine ! MiniaudioError {
+		if self.state.closed {
+			return .Err(MiniaudioError.New(ERR_HANDLE_CLOSED, "engine is already closed"))
+		}
+		match self.state.ptr {
+			.Some(p) => .Ok(p)
+			.None => .Err(MiniaudioError.New(ERR_HANDLE_CLOSED, "engine handle is null"))
+		}
+	}
+
+	/// Uninitializes and frees the engine. Idempotent and safe to call multiple times.
+
+	pub fun Close(self) {
+		if self.state.closed { return }
+		match self.state.ptr {
+			.Some(p) => {
+				self.state.api.ma_engine_uninit(.Some(p))
+				unsafe ffi.Free(p as *ffi.CVoid)
+			}
+			.None => {}
+		}
+		self.state.ptr = .None
+		self.state.closed = true
+	}
+
+	pub fun IsClosed(self) -> Bool {
+		self.state.closed
+	}
+
+	pub fun RawPtr(self) -> ?*ma_engine {
+		if self.state.closed { return .None }
+		self.state.ptr
+	}
+
+	pub fun Start(self) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		CheckResult(self.state.api, self.state.api.ma_engine_start(.Some(p)), "ma_engine_start")
+	}
+
+	pub fun Stop(self) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		CheckResult(self.state.api, self.state.api.ma_engine_stop(.Some(p)), "ma_engine_stop")
+	}
+
+	pub fun Channels(self) -> U32 ! MiniaudioError {
+		let p = try self.RequirePtr()
+		.Ok(self.state.api.ma_engine_get_channels(.Some(p)))
+	}
+
+	pub fun SampleRate(self) -> U32 ! MiniaudioError {
+		let p = try self.RequirePtr()
+		.Ok(self.state.api.ma_engine_get_sample_rate(.Some(p)))
+	}
+
+	pub fun TimeInPcmFrames(self) -> U64 ! MiniaudioError {
+		let p = try self.RequirePtr()
+		.Ok(self.state.api.ma_engine_get_time_in_pcm_frames(.Some(p)))
+	}
+
+	pub fun TimeInMilliseconds(self) -> U64 ! MiniaudioError {
+		let p = try self.RequirePtr()
+		.Ok(self.state.api.ma_engine_get_time_in_milliseconds(.Some(p)))
+	}
+
+	pub fun SetTimeInPcmFrames(self, frames: U64) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		CheckResult(self.state.api, self.state.api.ma_engine_set_time_in_pcm_frames(.Some(p), frames), "ma_engine_set_time_in_pcm_frames")
+	}
+
+	pub fun SetTimeInMilliseconds(self, ms: U64) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		CheckResult(self.state.api, self.state.api.ma_engine_set_time_in_milliseconds(.Some(p), ms), "ma_engine_set_time_in_milliseconds")
+	}
+
+	pub fun SetVolume(self, volume: F32) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		CheckResult(self.state.api, self.state.api.ma_engine_set_volume(.Some(p), volume), "ma_engine_set_volume")
+	}
+
+	pub fun Volume(self) -> F32 ! MiniaudioError {
+		let p = try self.RequirePtr()
+		.Ok(self.state.api.ma_engine_get_volume(.Some(p)))
+	}
+
+	pub fun SetGainDb(self, gainDb: F32) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		CheckResult(self.state.api, self.state.api.ma_engine_set_gain_db(.Some(p), gainDb), "ma_engine_set_gain_db")
+	}
+
+	pub fun GainDb(self) -> F32 ! MiniaudioError {
+		let p = try self.RequirePtr()
+		.Ok(self.state.api.ma_engine_get_gain_db(.Some(p)))
+	}
+
+	/// Reads interleaved `F32` PCM frames from the engine (intended for `noDevice = true` offline mixing).
+
+	pub fun ReadPcmFramesF32(self, frameCount: U64) -> List[F32] ! MiniaudioError {
+		let p = try self.RequirePtr()
+		let out: List[F32] = []
+		if frameCount == 0 { return .Ok(out) }
+
+		let channels = self.state.api.ma_engine_get_channels(.Some(p))
+		if channels == 0 {
+			return .Err(MiniaudioError.New(ERR_INVALID_ARGUMENT, "engine reported 0 channels"))
+		}
+
+		let totalSamples = frameCount as I64 * channels as I64
+		let bufBytes = totalSamples * 4
+		let rawBuf = AllocZeroed(bufBytes)
+		defer {
+			unsafe ffi.Free(rawBuf)
+		}
+
+		var framesRead: ma_uint64 = 0
+		try CheckResult(self.state.api, self.state.api.ma_engine_read_pcm_frames(.Some(p), .Some(rawBuf), frameCount, .Some(unsafe &framesRead)), "ma_engine_read_pcm_frames")
+
+		let sampleCount = framesRead as I64 * channels as I64
+		let f32Ptr = rawBuf as *F32
+		var i: I64 = 0
+		for i < sampleCount {
+			out.Push(unsafe f32Ptr[i])
+			i += 1
+		}
+		.Ok(out)
+	}
+
+	/// Fires and forgets a sound file playback on the engine.
+
+	pub fun PlaySound(self, filePath: String) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		if filePath.Len() == 0 {
+			return .Err(MiniaudioError.New(ERR_INVALID_ARGUMENT, "filePath cannot be empty"))
+		}
+		let cpath = unsafe ffi.ToCString(filePath)
+		defer {
+			unsafe ffi.Free(cpath as *ffi.CVoid)
+		}
+		CheckResult(self.state.api, self.state.api.ma_engine_play_sound(.Some(p), .Some(cpath), .None), "ma_engine_play_sound")
+	}
+
+	/// Loads a controllable `Sound` from a file path with `MA_SOUND_FLAG_*` flags.
+
+	pub fun LoadSound(self, filePath: String, flags: U32) -> Sound ! MiniaudioError {
+		let p = try self.RequirePtr()
+		if filePath.Len() == 0 {
+			return .Err(MiniaudioError.New(ERR_INVALID_ARGUMENT, "filePath cannot be empty"))
+		}
+		let cpath = unsafe ffi.ToCString(filePath)
+		defer {
+			unsafe ffi.Free(cpath as *ffi.CVoid)
+		}
+
+		let storage = AllocZeroed(SOUND_STORAGE_BYTES)
+		let soundPtr = storage as *ma_sound
+		let res = self.state.api.ma_sound_init_from_file(.Some(p), .Some(cpath), flags, .None, .None, .Some(soundPtr))
+		if res != MA_SUCCESS {
+			unsafe ffi.Free(storage)
+			try CheckResult(self.state.api, res, "ma_sound_init_from_file")
+		}
+
+		.Ok(Sound{
+			state: box SoundState{
+			api: self.state.api
+			enginePtr: p
+			ptr: .Some(soundPtr)
+			closed: false
+		}
+		})
+	}
+
+	// --- Listener Spatialization ---
+
+	pub fun ListenerCount(self) -> U32 ! MiniaudioError {
+		let p = try self.RequirePtr()
+		.Ok(self.state.api.ma_engine_get_listener_count(.Some(p)))
+	}
+
+	pub fun FindClosestListener(self, pos: Vec3) -> U32 ! MiniaudioError {
+		let p = try self.RequirePtr()
+		.Ok(self.state.api.ma_engine_find_closest_listener(.Some(p), pos.x, pos.y, pos.z))
+	}
+
+	pub fun SetListenerPosition(self, index: U32, pos: Vec3) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		self.state.api.ma_engine_listener_set_position(.Some(p), index, pos.x, pos.y, pos.z)
+		.Ok(.())
+	}
+
+	pub fun ListenerPosition(self, index: U32) -> Vec3 ! MiniaudioError {
+		let p = try self.RequirePtr()
+		.Ok(Vec3.FromRaw(self.state.api.ma_engine_listener_get_position(.Some(p), index)))
+	}
+
+	pub fun SetListenerDirection(self, index: U32, dir: Vec3) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		self.state.api.ma_engine_listener_set_direction(.Some(p), index, dir.x, dir.y, dir.z)
+		.Ok(.())
+	}
+
+	pub fun ListenerDirection(self, index: U32) -> Vec3 ! MiniaudioError {
+		let p = try self.RequirePtr()
+		.Ok(Vec3.FromRaw(self.state.api.ma_engine_listener_get_direction(.Some(p), index)))
+	}
+
+	pub fun SetListenerVelocity(self, index: U32, vel: Vec3) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		self.state.api.ma_engine_listener_set_velocity(.Some(p), index, vel.x, vel.y, vel.z)
+		.Ok(.())
+	}
+
+	pub fun ListenerVelocity(self, index: U32) -> Vec3 ! MiniaudioError {
+		let p = try self.RequirePtr()
+		.Ok(Vec3.FromRaw(self.state.api.ma_engine_listener_get_velocity(.Some(p), index)))
+	}
+
+	pub fun SetListenerCone(self, index: U32, cone: Cone) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		self.state.api.ma_engine_listener_set_cone(.Some(p), index, cone.innerAngleRad, cone.outerAngleRad, cone.outerGain)
+		.Ok(.())
+	}
+
+	pub fun ListenerCone(self, index: U32) -> Cone ! MiniaudioError {
+		let p = try self.RequirePtr()
+		var inner: F32 = 0.0
+		var outer: F32 = 0.0
+		var gain: F32 = 0.0
+		self.state.api.ma_engine_listener_get_cone(.Some(p), index, .Some(unsafe &inner), .Some(unsafe &outer), .Some(unsafe &gain))
+		.Ok(Cone.New(inner, outer, gain))
+	}
+
+	pub fun SetListenerWorldUp(self, index: U32, up: Vec3) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		self.state.api.ma_engine_listener_set_world_up(.Some(p), index, up.x, up.y, up.z)
+		.Ok(.())
+	}
+
+	pub fun ListenerWorldUp(self, index: U32) -> Vec3 ! MiniaudioError {
+		let p = try self.RequirePtr()
+		.Ok(Vec3.FromRaw(self.state.api.ma_engine_listener_get_world_up(.Some(p), index)))
+	}
+
+	pub fun SetListenerEnabled(self, index: U32, enabled: Bool) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		let flag = if enabled { MA_TRUE as U32 } else { MA_FALSE as U32 }
+		self.state.api.ma_engine_listener_set_enabled(.Some(p), index, flag)
+		.Ok(.())
+	}
+
+	pub fun IsListenerEnabled(self, index: U32) -> Bool ! MiniaudioError {
+		let p = try self.RequirePtr()
+		.Ok(self.state.api.ma_engine_listener_is_enabled(.Some(p), index) != 0)
+	}
+}
+
+// --- High-Level Sound ---
+
+struct SoundState {
+	api: ^Api
+	enginePtr: *ma_engine
+	ptr: ?*ma_sound
+	closed: Bool
+}
+
+/// High-level controllable sound instance bound to an `Engine`.
+///
+/// Must be closed (`defer sound.Close()`) before its parent `Engine` is closed.
+pub struct Sound {
+	state: ^SoundState
+}
+
+def Sound {
+	fun RequirePtr(self) -> *ma_sound ! MiniaudioError {
+		if self.state.closed {
+			return .Err(MiniaudioError.New(ERR_HANDLE_CLOSED, "sound is already closed"))
+		}
+		match self.state.ptr {
+			.Some(p) => .Ok(p)
+			.None => .Err(MiniaudioError.New(ERR_HANDLE_CLOSED, "sound handle is null"))
+		}
+	}
+
+	/// Creates a lightweight copy of this sound sharing its underlying data source.
+
+	pub fun Clone(self, flags: U32) -> Sound ! MiniaudioError {
+		let p = try self.RequirePtr()
+		let storage = AllocZeroed(SOUND_STORAGE_BYTES)
+		let copyPtr = storage as *ma_sound
+		let res = self.state.api.ma_sound_init_copy(.Some(self.state.enginePtr), .Some(p), flags, .None, .Some(copyPtr))
+		if res != MA_SUCCESS {
+			unsafe ffi.Free(storage)
+			try CheckResult(self.state.api, res, "ma_sound_init_copy")
+		}
+		.Ok(Sound{
+			state: box SoundState{
+			api: self.state.api
+			enginePtr: self.state.enginePtr
+			ptr: .Some(copyPtr)
+			closed: false
+		}
+		})
+	}
+
+	/// Uninitializes and frees the sound. Idempotent.
+
+	pub fun Close(self) {
+		if self.state.closed { return }
+		match self.state.ptr {
+			.Some(p) => {
+				self.state.api.ma_sound_uninit(.Some(p))
+				unsafe ffi.Free(p as *ffi.CVoid)
+			}
+			.None => {}
+		}
+		self.state.ptr = .None
+		self.state.closed = true
+	}
+
+	pub fun IsClosed(self) -> Bool {
+		self.state.closed
+	}
+
+	pub fun RawPtr(self) -> ?*ma_sound {
+		if self.state.closed { return .None }
+		self.state.ptr
+	}
+
+	pub fun Start(self) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		CheckResult(self.state.api, self.state.api.ma_sound_start(.Some(p)), "ma_sound_start")
+	}
+
+	pub fun Stop(self) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		CheckResult(self.state.api, self.state.api.ma_sound_stop(.Some(p)), "ma_sound_stop")
+	}
+
+	pub fun StopWithFadeMs(self, fadeMs: U64) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		CheckResult(self.state.api, self.state.api.ma_sound_stop_with_fade_in_milliseconds(.Some(p), fadeMs), "ma_sound_stop_with_fade_in_milliseconds")
+	}
+
+	pub fun StopWithFadeFrames(self, fadeFrames: U64) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		CheckResult(self.state.api, self.state.api.ma_sound_stop_with_fade_in_pcm_frames(.Some(p), fadeFrames), "ma_sound_stop_with_fade_in_pcm_frames")
+	}
+
+	pub fun ResetStopTimeAndFade(self) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		self.state.api.ma_sound_reset_stop_time_and_fade(.Some(p))
+		.Ok(.())
+	}
+
+	pub fun SetVolume(self, volume: F32) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		self.state.api.ma_sound_set_volume(.Some(p), volume)
+		.Ok(.())
+	}
+
+	pub fun Volume(self) -> F32 ! MiniaudioError {
+		let p = try self.RequirePtr()
+		.Ok(self.state.api.ma_sound_get_volume(.Some(p)))
+	}
+
+	pub fun SetPan(self, pan: F32) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		self.state.api.ma_sound_set_pan(.Some(p), pan)
+		.Ok(.())
+	}
+
+	pub fun Pan(self) -> F32 ! MiniaudioError {
+		let p = try self.RequirePtr()
+		.Ok(self.state.api.ma_sound_get_pan(.Some(p)))
+	}
+
+	pub fun SetPanMode(self, mode: ma_pan_mode) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		self.state.api.ma_sound_set_pan_mode(.Some(p), mode)
+		.Ok(.())
+	}
+
+	pub fun PanMode(self) -> ma_pan_mode ! MiniaudioError {
+		let p = try self.RequirePtr()
+		.Ok(self.state.api.ma_sound_get_pan_mode(.Some(p)))
+	}
+
+	pub fun SetPitch(self, pitch: F32) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		self.state.api.ma_sound_set_pitch(.Some(p), pitch)
+		.Ok(.())
+	}
+
+	pub fun Pitch(self) -> F32 ! MiniaudioError {
+		let p = try self.RequirePtr()
+		.Ok(self.state.api.ma_sound_get_pitch(.Some(p)))
+	}
+
+	pub fun SetLooping(self, looping: Bool) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		let flag = if looping { MA_TRUE as U32 } else { MA_FALSE as U32 }
+		self.state.api.ma_sound_set_looping(.Some(p), flag)
+		.Ok(.())
+	}
+
+	pub fun IsLooping(self) -> Bool ! MiniaudioError {
+		let p = try self.RequirePtr()
+		.Ok(self.state.api.ma_sound_is_looping(.Some(p)) != 0)
+	}
+
+	pub fun IsPlaying(self) -> Bool ! MiniaudioError {
+		let p = try self.RequirePtr()
+		.Ok(self.state.api.ma_sound_is_playing(.Some(p)) != 0)
+	}
+
+	pub fun AtEnd(self) -> Bool ! MiniaudioError {
+		let p = try self.RequirePtr()
+		.Ok(self.state.api.ma_sound_at_end(.Some(p)) != 0)
+	}
+
+	pub fun SeekToPcmFrame(self, frameIndex: U64) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		CheckResult(self.state.api, self.state.api.ma_sound_seek_to_pcm_frame(.Some(p), frameIndex), "ma_sound_seek_to_pcm_frame")
+	}
+
+	pub fun SeekToSecond(self, seconds: F32) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		CheckResult(self.state.api, self.state.api.ma_sound_seek_to_second(.Some(p), seconds), "ma_sound_seek_to_second")
+	}
+
+	pub fun CursorInPcmFrames(self) -> U64 ! MiniaudioError {
+		let p = try self.RequirePtr()
+		var cursor: ma_uint64 = 0
+		try CheckResult(self.state.api, self.state.api.ma_sound_get_cursor_in_pcm_frames(.Some(p), .Some(unsafe &cursor)), "ma_sound_get_cursor_in_pcm_frames")
+		.Ok(cursor)
+	}
+
+	pub fun LengthInPcmFrames(self) -> U64 ! MiniaudioError {
+		let p = try self.RequirePtr()
+		var length: ma_uint64 = 0
+		try CheckResult(self.state.api, self.state.api.ma_sound_get_length_in_pcm_frames(.Some(p), .Some(unsafe &length)), "ma_sound_get_length_in_pcm_frames")
+		.Ok(length)
+	}
+
+	pub fun CursorInSeconds(self) -> F32 ! MiniaudioError {
+		let p = try self.RequirePtr()
+		var cursor: F32 = 0.0
+		try CheckResult(self.state.api, self.state.api.ma_sound_get_cursor_in_seconds(.Some(p), .Some(unsafe &cursor)), "ma_sound_get_cursor_in_seconds")
+		.Ok(cursor)
+	}
+
+	pub fun LengthInSeconds(self) -> F32 ! MiniaudioError {
+		let p = try self.RequirePtr()
+		var length: F32 = 0.0
+		try CheckResult(self.state.api, self.state.api.ma_sound_get_length_in_seconds(.Some(p), .Some(unsafe &length)), "ma_sound_get_length_in_seconds")
+		.Ok(length)
+	}
+
+	pub fun SetFadeInMs(self, volumeBeg: F32, volumeEnd: F32, fadeMs: U64) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		self.state.api.ma_sound_set_fade_in_milliseconds(.Some(p), volumeBeg, volumeEnd, fadeMs)
+		.Ok(.())
+	}
+
+	pub fun SetFadeInPcmFrames(self, volumeBeg: F32, volumeEnd: F32, fadeFrames: U64) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		self.state.api.ma_sound_set_fade_in_pcm_frames(.Some(p), volumeBeg, volumeEnd, fadeFrames)
+		.Ok(.())
+	}
+
+	/// Registers a completion callback invoked from the audio thread. Callback MUST be `@NoGC`.
+
+	pub fun SetEndCallback(self, callback: SoundEndCallback, userData: ?*ffi.CVoid) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		CheckResult(self.state.api, self.state.api.ma_sound_set_end_callback(.Some(p), callback, userData), "ma_sound_set_end_callback")
+	}
+
+	// --- 3D Spatialization ---
+
+	pub fun SetSpatializationEnabled(self, enabled: Bool) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		let flag = if enabled { MA_TRUE as U32 } else { MA_FALSE as U32 }
+		self.state.api.ma_sound_set_spatialization_enabled(.Some(p), flag)
+		.Ok(.())
+	}
+
+	pub fun IsSpatializationEnabled(self) -> Bool ! MiniaudioError {
+		let p = try self.RequirePtr()
+		.Ok(self.state.api.ma_sound_is_spatialization_enabled(.Some(p)) != 0)
+	}
+
+	pub fun SetPinnedListenerIndex(self, index: U32) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		self.state.api.ma_sound_set_pinned_listener_index(.Some(p), index)
+		.Ok(.())
+	}
+
+	pub fun PinnedListenerIndex(self) -> U32 ! MiniaudioError {
+		let p = try self.RequirePtr()
+		.Ok(self.state.api.ma_sound_get_pinned_listener_index(.Some(p)))
+	}
+
+	pub fun ListenerIndex(self) -> U32 ! MiniaudioError {
+		let p = try self.RequirePtr()
+		.Ok(self.state.api.ma_sound_get_listener_index(.Some(p)))
+	}
+
+	pub fun SetPosition(self, pos: Vec3) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		self.state.api.ma_sound_set_position(.Some(p), pos.x, pos.y, pos.z)
+		.Ok(.())
+	}
+
+	pub fun Position(self) -> Vec3 ! MiniaudioError {
+		let p = try self.RequirePtr()
+		.Ok(Vec3.FromRaw(self.state.api.ma_sound_get_position(.Some(p))))
+	}
+
+	pub fun SetDirection(self, dir: Vec3) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		self.state.api.ma_sound_set_direction(.Some(p), dir.x, dir.y, dir.z)
+		.Ok(.())
+	}
+
+	pub fun Direction(self) -> Vec3 ! MiniaudioError {
+		let p = try self.RequirePtr()
+		.Ok(Vec3.FromRaw(self.state.api.ma_sound_get_direction(.Some(p))))
+	}
+
+	pub fun SetVelocity(self, vel: Vec3) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		self.state.api.ma_sound_set_velocity(.Some(p), vel.x, vel.y, vel.z)
+		.Ok(.())
+	}
+
+	pub fun Velocity(self) -> Vec3 ! MiniaudioError {
+		let p = try self.RequirePtr()
+		.Ok(Vec3.FromRaw(self.state.api.ma_sound_get_velocity(.Some(p))))
+	}
+
+	pub fun SetAttenuationModel(self, model: ma_attenuation_model) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		self.state.api.ma_sound_set_attenuation_model(.Some(p), model)
+		.Ok(.())
+	}
+
+	pub fun AttenuationModel(self) -> ma_attenuation_model ! MiniaudioError {
+		let p = try self.RequirePtr()
+		.Ok(self.state.api.ma_sound_get_attenuation_model(.Some(p)))
+	}
+
+	pub fun SetPositioning(self, positioning: ma_positioning) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		self.state.api.ma_sound_set_positioning(.Some(p), positioning)
+		.Ok(.())
+	}
+
+	pub fun Positioning(self) -> ma_positioning ! MiniaudioError {
+		let p = try self.RequirePtr()
+		.Ok(self.state.api.ma_sound_get_positioning(.Some(p)))
+	}
+
+	pub fun SetRolloff(self, rolloff: F32) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		self.state.api.ma_sound_set_rolloff(.Some(p), rolloff)
+		.Ok(.())
+	}
+
+	pub fun Rolloff(self) -> F32 ! MiniaudioError {
+		let p = try self.RequirePtr()
+		.Ok(self.state.api.ma_sound_get_rolloff(.Some(p)))
+	}
+
+	pub fun SetMinGain(self, minGain: F32) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		self.state.api.ma_sound_set_min_gain(.Some(p), minGain)
+		.Ok(.())
+	}
+
+	pub fun MinGain(self) -> F32 ! MiniaudioError {
+		let p = try self.RequirePtr()
+		.Ok(self.state.api.ma_sound_get_min_gain(.Some(p)))
+	}
+
+	pub fun SetMaxGain(self, maxGain: F32) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		self.state.api.ma_sound_set_max_gain(.Some(p), maxGain)
+		.Ok(.())
+	}
+
+	pub fun MaxGain(self) -> F32 ! MiniaudioError {
+		let p = try self.RequirePtr()
+		.Ok(self.state.api.ma_sound_get_max_gain(.Some(p)))
+	}
+
+	pub fun SetMinDistance(self, minDistance: F32) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		self.state.api.ma_sound_set_min_distance(.Some(p), minDistance)
+		.Ok(.())
+	}
+
+	pub fun MinDistance(self) -> F32 ! MiniaudioError {
+		let p = try self.RequirePtr()
+		.Ok(self.state.api.ma_sound_get_min_distance(.Some(p)))
+	}
+
+	pub fun SetMaxDistance(self, maxDistance: F32) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		self.state.api.ma_sound_set_max_distance(.Some(p), maxDistance)
+		.Ok(.())
+	}
+
+	pub fun MaxDistance(self) -> F32 ! MiniaudioError {
+		let p = try self.RequirePtr()
+		.Ok(self.state.api.ma_sound_get_max_distance(.Some(p)))
+	}
+
+	pub fun SetCone(self, cone: Cone) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		self.state.api.ma_sound_set_cone(.Some(p), cone.innerAngleRad, cone.outerAngleRad, cone.outerGain)
+		.Ok(.())
+	}
+
+	pub fun Cone(self) -> Cone ! MiniaudioError {
+		let p = try self.RequirePtr()
+		var inner: F32 = 0.0
+		var outer: F32 = 0.0
+		var gain: F32 = 0.0
+		self.state.api.ma_sound_get_cone(.Some(p), .Some(unsafe &inner), .Some(unsafe &outer), .Some(unsafe &gain))
+		.Ok(Cone.New(inner, outer, gain))
+	}
+
+	pub fun SetDopplerFactor(self, factor: F32) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		self.state.api.ma_sound_set_doppler_factor(.Some(p), factor)
+		.Ok(.())
+	}
+
+	pub fun DopplerFactor(self) -> F32 ! MiniaudioError {
+		let p = try self.RequirePtr()
+		.Ok(self.state.api.ma_sound_get_doppler_factor(.Some(p)))
+	}
+
+	pub fun SetDirectionalAttenuationFactor(self, factor: F32) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		self.state.api.ma_sound_set_directional_attenuation_factor(.Some(p), factor)
+		.Ok(.())
+	}
+
+	pub fun DirectionalAttenuationFactor(self) -> F32 ! MiniaudioError {
+		let p = try self.RequirePtr()
+		.Ok(self.state.api.ma_sound_get_directional_attenuation_factor(.Some(p)))
+	}
+}
+
+// --- Low-Level Device Configuration & Device ---
+
+/// Low-level audio device configuration.
+///
+/// **Real-Time `@NoGC` Constraint**: `dataCallback` runs on the OS audio thread and MUST be
+/// annotated with `@NoGC` (no GC allocations, no locks, no blocking calls).
+pub struct DeviceConfig {
+	pub deviceType: ma_device_type
+	pub format: ma_format
+	pub channels: U32
+	pub sampleRate: U32
+	pub periodSizeInFrames: U32
+	pub periodSizeInMilliseconds: U32
+	pub periods: U32
+	pub performanceProfile: ma_performance_profile
+	pub shareMode: ma_share_mode
+	pub noPreSilencedOutputBuffer: Bool
+	pub noClip: Bool
+	/// Real-time audio thread callback. MUST be `@NoGC`.
+	pub dataCallback: AudioDataCallback
+	pub notificationCallback: DeviceNotificationCallback
+	pub userData: ?*ffi.CVoid
+}
+
+def DeviceConfig {
+	/// Creates a playback device configuration.
+	pub fun Playback(format: ma_format, channels: U32, sampleRate: U32) -> DeviceConfig {
+		DeviceConfig{
+			deviceType: ma_device_type_playback
+			format: format
+			channels: channels
+			sampleRate: sampleRate
+			periodSizeInFrames: 0
+			periodSizeInMilliseconds: 0
+			periods: 0
+			performanceProfile: ma_performance_profile_low_latency
+			shareMode: ma_share_mode_shared
+			noPreSilencedOutputBuffer: false
+			noClip: false
+			dataCallback: .None
+			notificationCallback: .None
+			userData: .None
+		}
+	}
+
+	/// Creates a capture (microphone/input) device configuration.
+
+	pub fun Capture(format: ma_format, channels: U32, sampleRate: U32) -> DeviceConfig {
+		DeviceConfig{
+			deviceType: ma_device_type_capture
+			format: format
+			channels: channels
+			sampleRate: sampleRate
+			periodSizeInFrames: 0
+			periodSizeInMilliseconds: 0
+			periods: 0
+			performanceProfile: ma_performance_profile_low_latency
+			shareMode: ma_share_mode_shared
+			noPreSilencedOutputBuffer: false
+			noClip: false
+			dataCallback: .None
+			notificationCallback: .None
+			userData: .None
+		}
+	}
+
+	/// Creates a duplex (simultaneous playback + capture) device configuration.
+
+	pub fun Duplex(format: ma_format, channels: U32, sampleRate: U32) -> DeviceConfig {
+		DeviceConfig{
+			deviceType: ma_device_type_duplex
+			format: format
+			channels: channels
+			sampleRate: sampleRate
+			periodSizeInFrames: 0
+			periodSizeInMilliseconds: 0
+			periods: 0
+			performanceProfile: ma_performance_profile_low_latency
+			shareMode: ma_share_mode_shared
+			noPreSilencedOutputBuffer: false
+			noClip: false
+			dataCallback: .None
+			notificationCallback: .None
+			userData: .None
+		}
+	}
+
+	/// Validates low-level device configuration fields before calling into native miniaudio.
+
+	pub fun Validate(self) -> Unit ! MiniaudioError {
+		let validType = self.deviceType == ma_device_type_playback || self.deviceType == ma_device_type_capture || self.deviceType == ma_device_type_duplex || self.deviceType == ma_device_type_loopback
+		if !validType {
+			return .Err(MiniaudioError.New(ERR_INVALID_ARGUMENT, "invalid ma_device_type"))
+		}
+		if self.channels > MA_MAX_CHANNELS as U32 {
+			return .Err(MiniaudioError.New(ERR_INVALID_ARGUMENT, "channels exceeds MA_MAX_CHANNELS"))
+		}
+		if self.format < ma_format_unknown || self.format >= ma_format_count {
+			return .Err(MiniaudioError.New(ERR_INVALID_ARGUMENT, "invalid ma_format"))
+		}
+		.Ok(.())
+	}
+}
+
+struct DeviceState {
+	api: ^Api
+	ptr: ?*ma_device
+	closed: Bool
+}
+
+/// Low-level miniaudio audio device handle.
+///
+/// Use `defer device.Close()` to stop and release the device deterministically.
+pub struct Device {
+	state: ^DeviceState
+}
+
+def Device {
+	/// Initializes a low-level audio device using default library resolution.
+	pub fun Init(config: DeviceConfig) -> Device ! MiniaudioError {
+		Device.InitWithLib(config, "")
+	}
+
+	/// Initializes a low-level audio device with an explicit shared library path override.
+
+	pub fun InitWithLib(config: DeviceConfig, libPath: String) -> Device ! MiniaudioError {
+		try config.Validate()
+		let api = try LoadMiniaudioApi(libPath)
+
+		var rawCfg = api.ma_device_config_init(config.deviceType)
+		rawCfg.sampleRate = config.sampleRate
+		rawCfg.periodSizeInFrames = config.periodSizeInFrames
+		rawCfg.periodSizeInMilliseconds = config.periodSizeInMilliseconds
+		rawCfg.periods = config.periods
+		rawCfg.performanceProfile = config.performanceProfile
+		rawCfg.noPreSilencedOutputBuffer = if config.noPreSilencedOutputBuffer { MA_TRUE as U8 } else { MA_FALSE as U8 }
+		rawCfg.noClip = if config.noClip { MA_TRUE as U8 } else { MA_FALSE as U8 }
+		rawCfg.dataCallback = config.dataCallback
+		rawCfg.notificationCallback = config.notificationCallback
+		rawCfg.pUserData = config.userData
+
+		if config.deviceType == ma_device_type_playback || config.deviceType == ma_device_type_duplex {
+			rawCfg.playback.format = config.format
+			rawCfg.playback.channels = config.channels
+			rawCfg.playback.shareMode = config.shareMode
+		}
+		if config.deviceType == ma_device_type_capture || config.deviceType == ma_device_type_duplex || config.deviceType == ma_device_type_loopback {
+			rawCfg.capture.format = config.format
+			rawCfg.capture.channels = config.channels
+			rawCfg.capture.shareMode = config.shareMode
+		}
+
+		let storage = AllocZeroed(DEVICE_STORAGE_BYTES)
+		let devPtr = storage as *ma_device
+		let res = api.ma_device_init(.None, .Some(unsafe &rawCfg), .Some(devPtr))
+		if res != MA_SUCCESS {
+			unsafe ffi.Free(storage)
+			try CheckResult(api, res, "ma_device_init")
+		}
+
+		.Ok(Device{
+			state: box DeviceState{ api: api; ptr: .Some(devPtr); closed: false }
+		})
+	}
+
+	fun RequirePtr(self) -> *ma_device ! MiniaudioError {
+		if self.state.closed {
+			return .Err(MiniaudioError.New(ERR_HANDLE_CLOSED, "device is already closed"))
+		}
+		match self.state.ptr {
+			.Some(p) => .Ok(p)
+			.None => .Err(MiniaudioError.New(ERR_HANDLE_CLOSED, "device handle is null"))
+		}
+	}
+
+	/// Uninitializes and frees the device. Idempotent.
+
+	pub fun Close(self) {
+		if self.state.closed { return }
+		match self.state.ptr {
+			.Some(p) => {
+				self.state.api.ma_device_uninit(.Some(p))
+				unsafe ffi.Free(p as *ffi.CVoid)
+			}
+			.None => {}
+		}
+		self.state.ptr = .None
+		self.state.closed = true
+	}
+
+	pub fun IsClosed(self) -> Bool {
+		self.state.closed
+	}
+
+	pub fun RawPtr(self) -> ?*ma_device {
+		if self.state.closed { return .None }
+		self.state.ptr
+	}
+
+	pub fun Start(self) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		CheckResult(self.state.api, self.state.api.ma_device_start(.Some(p)), "ma_device_start")
+	}
+
+	pub fun Stop(self) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		CheckResult(self.state.api, self.state.api.ma_device_stop(.Some(p)), "ma_device_stop")
+	}
+
+	pub fun IsStarted(self) -> Bool ! MiniaudioError {
+		let p = try self.RequirePtr()
+		.Ok(self.state.api.ma_device_is_started(.Some(p)) != 0)
+	}
+
+	pub fun State(self) -> ma_device_state ! MiniaudioError {
+		let p = try self.RequirePtr()
+		.Ok(self.state.api.ma_device_get_state(.Some(p)))
+	}
+
+	pub fun SetMasterVolume(self, volume: F32) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		CheckResult(self.state.api, self.state.api.ma_device_set_master_volume(.Some(p), volume), "ma_device_set_master_volume")
+	}
+
+	pub fun MasterVolume(self) -> F32 ! MiniaudioError {
+		let p = try self.RequirePtr()
+		var vol: F32 = 0.0
+		try CheckResult(self.state.api, self.state.api.ma_device_get_master_volume(.Some(p), .Some(unsafe &vol)), "ma_device_get_master_volume")
+		.Ok(vol)
+	}
+
+	pub fun SetMasterVolumeDb(self, gainDb: F32) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		CheckResult(self.state.api, self.state.api.ma_device_set_master_volume_db(.Some(p), gainDb), "ma_device_set_master_volume_db")
+	}
+
+	pub fun MasterVolumeDb(self) -> F32 ! MiniaudioError {
+		let p = try self.RequirePtr()
+		var gainDb: F32 = 0.0
+		try CheckResult(self.state.api, self.state.api.ma_device_get_master_volume_db(.Some(p), .Some(unsafe &gainDb)), "ma_device_get_master_volume_db")
+		.Ok(gainDb)
+	}
+
+	pub fun Name(self, deviceType: ma_device_type) -> String ! MiniaudioError {
+		let p = try self.RequirePtr()
+		let cap: I64 = 256
+		let buf = AllocZeroed(cap)
+		defer {
+			unsafe ffi.Free(buf)
+		}
+		var outLen: USize = 0
+		try CheckResult(self.state.api, self.state.api.ma_device_get_name(.Some(p), deviceType, .Some(buf as *U8), cap as USize, .Some(unsafe &outLen)), "ma_device_get_name")
+		.Ok(unsafe ffi.StringFromC(buf as *U8))
+	}
+}
