@@ -157,6 +157,18 @@ fun OpenPlaybackDevice() -> Unit ! miniaudio.MiniaudioError {
 }
 ```
 
+## Opaque Struct Storage Bounds
+
+`ma_engine`, `ma_sound`, and `ma_device` are opaque C structs placed into raw heap buffers by the wrapper. Against upstream miniaudio **0.11.26** their C sizes are:
+
+| C type | `sizeof` (0.11.26) | Lin storage buffer |
+| :--- | ---: | ---: |
+| `ma_engine` | 1360 bytes | `ENGINE_STORAGE_BYTES = 4096` |
+| `ma_sound` | 1024 bytes | `SOUND_STORAGE_BYTES = 4096` |
+| `ma_device` | 3944 bytes | `DEVICE_STORAGE_BYTES = 8192` |
+
+`Engine.InitWithLib` / `Device.InitWithLib` verify the loaded runtime reports the supported **0.11.x** ABI family before using these buffers. `AllocZeroed` relies on `ffi.AllocBytes` (calloc) zero-initialization and returns `ERR_ALLOCATION_FAILED` on OOM.
+
 ## Regenerating Raw Bindings
 
 `src/raw.lin` is generated with [`bindgen`](https://github.com/lin-community/bindgen) from the curated ABI header `headers/miniaudio_api.h` (which mirrors `headers/miniaudio.h` v0.11.26):

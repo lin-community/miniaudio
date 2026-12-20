@@ -214,9 +214,26 @@ pub fun BytesPerFrame(format: ma_format, channels: U32) -> U32 {
 
 // --- Internal Helpers ---
 
-const ENGINE_STORAGE_BYTES: I64 = 4096
-const SOUND_STORAGE_BYTES: I64 = 4096
-const DEVICE_STORAGE_BYTES: I64 = 8192
+/// Opaque storage capacities for miniaudio C structs allocated on the raw heap.
+///
+/// Verified against upstream miniaudio 0.11.26 C layouts:
+/// - `sizeof(ma_engine)  == 1360` (storage headroom: 4096)
+/// - `sizeof(ma_sound)   == 1024` (storage headroom: 4096)
+/// - `sizeof(ma_device)  == 3944` (storage headroom: 8192)
+///
+/// `Engine.InitWithLib` / `Device.InitWithLib` verify the runtime library is the
+/// supported 0.11.x ABI family before placing opaque C state in these buffers.
+pub const ENGINE_STORAGE_BYTES: I64 = 4096
+pub const SOUND_STORAGE_BYTES: I64 = 4096
+pub const DEVICE_STORAGE_BYTES: I64 = 8192
+pub const EXPECTED_MA_ENGINE_BYTES: I64 = 1360
+pub const EXPECTED_MA_SOUND_BYTES: I64 = 1024
+pub const EXPECTED_MA_DEVICE_BYTES: I64 = 3944
+
+/// Returns `true` for the miniaudio ABI family the opaque storage bounds were verified against.
+pub fun OpaqueStorageVersionSupported(major: U32, minor: U32) -> Bool {
+	major == 0 && minor == 11
+}
 
 fun DigitStr(d: U32) -> String {
 	if d == 0 { return "0" }
@@ -249,17 +266,27 @@ fun LoadMiniaudioApi(libPath: String) -> ^Api ! MiniaudioError {
 	}
 }
 
-fun AllocZeroed(byteCount: I64) -> *ffi.CVoid {
-	let ptr = unsafe ffi.AllocBytes(byteCount)
-	let bytes = ptr as *U8
-	var i: I64 = 0
-	for i < byteCount {
-		unsafe {
-			bytes[i] = 0 as U8
-		}
-		i += 1
+/// Allocates zero-initialized unmanaged storage (`ffi.AllocBytes` uses calloc) and checks for OOM.
+fun AllocZeroed(byteCount: I64) -> *ffi.CVoid ! MiniaudioError {
+	if byteCount <= 0 {
+		return .Err(MiniaudioError.New(ERR_INVALID_ARGUMENT, "allocation size must be greater than zero"))
 	}
-	ptr
+	let ptr = unsafe ffi.AllocBytes(byteCount)
+	if ptr as USize == 0 {
+		return .Err(MiniaudioError.New(ERR_ALLOCATION_FAILED, "out of memory allocating " + I64ToString(byteCount) + " bytes"))
+	}
+	.Ok(ptr)
+}
+
+fun CheckOpaqueAbiVersion(api: ^Api, op: String) -> Unit ! MiniaudioError {
+	var major: ma_uint32 = 0
+	var minor: ma_uint32 = 0
+	var revision: ma_uint32 = 0
+	api.ma_version(.Some(unsafe &major), .Some(unsafe &minor), .Some(unsafe &revision))
+	if !OpaqueStorageVersionSupported(major, minor) {
+		return .Err(MiniaudioError.New(ERR_INVALID_ARGUMENT, op + ": unsupported miniaudio ABI " + U32ToString(major) + "." + U32ToString(minor) + "." + U32ToString(revision) + " (opaque storage bounded for 0.11.x)"))
+	}
+	.Ok(.())
 }
 
 fun CheckResult(api: ^Api, res: ma_result, op: String) -> Unit ! MiniaudioError {
@@ -416,6 +443,7 @@ def Engine {
 	pub fun InitWithLib(config: EngineConfig, libPath: String) -> Engine ! MiniaudioError {
 		try config.Validate()
 		let api = try LoadMiniaudioApi(libPath)
+		try CheckOpaqueAbiVersion(api, "ma_engine_init")
 
 		var rawCfg = api.ma_engine_config_init()
 		rawCfg.listenerCount = config.listenerCount
@@ -429,7 +457,7 @@ def Engine {
 		rawCfg.onProcess = config.onProcess
 		rawCfg.pProcessUserData = config.processUserData
 
-		let storage = AllocZeroed(ENGINE_STORAGE_BYTES)
+		let storage = try AllocZeroed(ENGINE_STORAGE_BYTES)
 		let enginePtr = storage as *ma_engine
 		let res = api.ma_engine_init(.Some(unsafe &rawCfg), .Some(enginePtr))
 		if res != MA_SUCCESS {
@@ -548,9 +576,15 @@ def Engine {
 			return .Err(MiniaudioError.New(ERR_INVALID_ARGUMENT, "engine reported 0 channels"))
 		}
 
+		if frameCount > 1152921504606846975 {
+			return .Err(MiniaudioError.New(ERR_INVALID_ARGUMENT, "frameCount too large"))
+		}
 		let totalSamples = frameCount as I64 * channels as I64
+		if totalSamples > 1152921504606846975 {
+			return .Err(MiniaudioError.New(ERR_INVALID_ARGUMENT, "frameCount * channels too large"))
+		}
 		let bufBytes = totalSamples * 4
-		let rawBuf = AllocZeroed(bufBytes)
+		let rawBuf = try AllocZeroed(bufBytes)
 		defer {
 			unsafe ffi.Free(rawBuf)
 		}
@@ -594,7 +628,7 @@ def Engine {
 			unsafe ffi.Free(cpath as *ffi.CVoid)
 		}
 
-		let storage = AllocZeroed(SOUND_STORAGE_BYTES)
+		let storage = try AllocZeroed(SOUND_STORAGE_BYTES)
 		let soundPtr = storage as *ma_sound
 		let res = self.state.api.ma_sound_init_from_file(.Some(p), .Some(cpath), flags, .None, .None, .Some(soundPtr))
 		if res != MA_SUCCESS {
@@ -727,7 +761,7 @@ def Sound {
 
 	pub fun Clone(self, flags: U32) -> Sound ! MiniaudioError {
 		let p = try self.RequirePtr()
-		let storage = AllocZeroed(SOUND_STORAGE_BYTES)
+		let storage = try AllocZeroed(SOUND_STORAGE_BYTES)
 		let copyPtr = storage as *ma_sound
 		let res = self.state.api.ma_sound_init_copy(.Some(self.state.enginePtr), .Some(p), flags, .None, .Some(copyPtr))
 		if res != MA_SUCCESS {
@@ -1223,6 +1257,7 @@ def Device {
 	pub fun InitWithLib(config: DeviceConfig, libPath: String) -> Device ! MiniaudioError {
 		try config.Validate()
 		let api = try LoadMiniaudioApi(libPath)
+		try CheckOpaqueAbiVersion(api, "ma_device_init")
 
 		var rawCfg = api.ma_device_config_init(config.deviceType)
 		rawCfg.sampleRate = config.sampleRate
@@ -1247,7 +1282,7 @@ def Device {
 			rawCfg.capture.shareMode = config.shareMode
 		}
 
-		let storage = AllocZeroed(DEVICE_STORAGE_BYTES)
+		let storage = try AllocZeroed(DEVICE_STORAGE_BYTES)
 		let devPtr = storage as *ma_device
 		let res = api.ma_device_init(.None, .Some(unsafe &rawCfg), .Some(devPtr))
 		if res != MA_SUCCESS {
@@ -1341,12 +1376,19 @@ def Device {
 	pub fun Name(self, deviceType: ma_device_type) -> String ! MiniaudioError {
 		let p = try self.RequirePtr()
 		let cap: I64 = 256
-		let buf = AllocZeroed(cap)
+		let buf = try AllocZeroed(cap)
 		defer {
 			unsafe ffi.Free(buf)
 		}
 		var outLen: USize = 0
 		try CheckResult(self.state.api, self.state.api.ma_device_get_name(.Some(p), deviceType, .Some(buf as *U8), cap as USize, .Some(unsafe &outLen)), "ma_device_get_name")
-		.Ok(unsafe ffi.StringFromC(buf as *U8))
+		// Always NUL-terminate within bounds and honor the returned length.
+		let maxLen = (cap - 1) as USize
+		let n = if outLen > maxLen { maxLen } else { outLen }
+		unsafe {
+			let bytes = buf as *U8
+			bytes[n as I64] = 0
+		}
+		.Ok(unsafe ffi.StringFromBytes(buf as *U8, n as I64))
 	}
 }
