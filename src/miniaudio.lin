@@ -638,11 +638,11 @@ def Engine {
 
 		.Ok(Sound{
 			state: box SoundState{
-			api: self.state.api
-			enginePtr: p
-			ptr: .Some(soundPtr)
-			closed: false
-		}
+				api: self.state.api
+				enginePtr: p
+				ptr: .Some(soundPtr)
+				closed: false
+			}
 		})
 	}
 
@@ -770,11 +770,11 @@ def Sound {
 		}
 		.Ok(Sound{
 			state: box SoundState{
-			api: self.state.api
-			enginePtr: self.state.enginePtr
-			ptr: .Some(copyPtr)
-			closed: false
-		}
+				api: self.state.api
+				enginePtr: self.state.enginePtr
+				ptr: .Some(copyPtr)
+				closed: false
+			}
 		})
 	}
 

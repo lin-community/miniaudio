@@ -625,12 +625,11 @@ fun HostSystemLibraryPath() -> String {
 @Test
 fun TestLoaderContinuesPastSymbolMiss(t: ^testing.Test) {
 	let bad = HostSystemLibraryPath()
-	let cands = CandidateLibraryPaths(bad)
 	match LoadApi(bad) {
-		.Ok(api) => t.Assert(api.LibraryPath() != bad)
+		.Ok(api) => t.Fail("explicit path must not fall back to another library: " + api.LibraryPath())
 		.Err(err) => {
-			t.Equal(err.code, ERR_SYMBOL_NOT_FOUND)
-			t.Assert(err.message.Contains(cands[cands.Len() - 1]))
+			t.Assert(err.code == ERR_SYMBOL_NOT_FOUND || err.code == ERR_LIBRARY_NOT_FOUND)
+			t.Assert(err.message.Contains(bad))
 		}
 	}
 }
@@ -713,5 +712,120 @@ fun TestLoadLibraryFromEmptyPathUsesFreshHandle(t: ^testing.Test) {
 	match LoadApi("") {
 		.Ok(api) => t.Assert(api.LibraryPath().Len() > 0)
 		.Err(e) => t.Fail("LoadApi after LoadLibraryFrom failed: " + e.ToString())
+	}
+}
+
+@Test
+fun TestMissingExplicitPathPreservesLoadedState(t: ^testing.Test) {
+	if !IsAvailable() { return }
+	let beforePath = LoadedLibraryPath()
+	let beforeHandle = match LoadApi("") {
+		.Ok(api) => api.Handle() as USize as I64
+		.Err(e) => {
+			t.Fail("initial LoadApi failed: " + e.ToString())
+			return
+		}
+	}
+	let missing = "/definitely/nonexistent/miniaudio_missing_lib.so"
+	match LoadLibraryFrom(missing) {
+		.Ok(_) => {
+			t.Fail("expected missing explicit path to fail")
+			return
+		}
+		.Err(e) => t.Equal(e.code, ERR_LIBRARY_NOT_FOUND)
+	}
+	t.Equal(LoadedLibraryPath(), beforePath)
+	match LoadApi("") {
+		.Ok(api) => t.Equal(api.Handle() as USize as I64, beforeHandle)
+		.Err(e) => t.Fail("cached API lost after failed LoadLibraryFrom: " + e.ToString())
+	}
+	match LoadApi(missing) {
+		.Ok(_) => t.Fail("expected LoadApi missing explicit path to fail")
+		.Err(e) => t.Equal(e.code, ERR_LIBRARY_NOT_FOUND)
+	}
+	t.Equal(LoadedLibraryPath(), beforePath)
+	match LoadApi("") {
+		.Ok(api) => t.Equal(api.Handle() as USize as I64, beforeHandle)
+		.Err(e) => t.Fail("cached API lost after failed LoadApi: " + e.ToString())
+	}
+	// A real shared library missing miniaudio symbols must close the fresh handle and preserve state.
+	match LoadLibraryFrom(HostSystemLibraryPath()) {
+		.Ok(_) => t.Fail("expected symbol-miss library to fail")
+		.Err(e) => t.Assert(e.code == ERR_SYMBOL_NOT_FOUND || e.code == ERR_LIBRARY_NOT_FOUND)
+	}
+	t.Equal(LoadedLibraryPath(), beforePath)
+	match LoadApi("") {
+		.Ok(api) => t.Equal(api.Handle() as USize as I64, beforeHandle)
+		.Err(e) => t.Fail("cached API lost after symbol-miss load: " + e.ToString())
+	}
+}
+
+fun LoaderMixedWorker(lane: I64, available: Bool, missing: String, iters: I64) -> I64 {
+	var ok: I64 = 1
+	var j: I64 = 0
+	for j < iters {
+		if lane == 0 {
+			match LoadLibraryFrom(missing) {
+				.Ok(_) => {
+					ok = 0
+				}
+				.Err(_) => {}
+			}
+		} else if lane == 1 {
+			match LoadApi("") {
+				.Ok(api) => {
+					if api.LibraryPath().Len() == 0 {
+						ok = 0
+					}
+				}
+				.Err(_) => {
+					if available {
+						ok = 0
+					}
+				}
+			}
+		} else if lane == 2 {
+			if available {
+				if !IsAvailable() {
+					ok = 0
+				}
+				if LoadedLibraryPath().Len() == 0 {
+					ok = 0
+				}
+			} else if LoadedLibraryPath() != "" {
+				ok = 0
+			}
+		} else {
+			match LoadApi(missing) {
+				.Ok(_) => {
+					ok = 0
+				}
+				.Err(_) => {}
+			}
+		}
+		j += 1
+	}
+	ok
+}
+
+@Test
+fun TestConcurrentLoaderMixedCalls(t: ^testing.Test) {
+	let available = IsAvailable()
+	let missing = "/definitely/nonexistent/miniaudio_concurrent_missing.so"
+	let tasks: List[Task[I64]] = []
+	var i: I64 = 0
+	for i < 8 {
+		let id = i
+		tasks.Push(spawn { LoaderMixedWorker(id % 4, available, missing, 16) })
+		i += 1
+	}
+	for tk in tasks {
+		t.Equal(tk.Join(), 1)
+	}
+	if available {
+		t.Assert(IsAvailable())
+		t.Assert(LoadedLibraryPath().Len() > 0)
+	} else {
+		t.Equal(LoadedLibraryPath(), "")
 	}
 }
