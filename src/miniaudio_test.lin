@@ -592,6 +592,155 @@ fun TestNativeSoundAndNoGcProcessCallback(t: ^testing.Test) {
 	t.Assert(sound.IsClosed())
 }
 
+fun IsHandleClosedResult[T](res: T ! MiniaudioError) -> Bool {
+	match res {
+		.Ok(_) => false
+		.Err(e) => e.IsHandleClosed()
+	}
+}
+
+@Test
+fun TestSoundOperationsRejectedAfterEngineClose(t: ^testing.Test) {
+	if !IsAvailable() { return }
+
+	let cfg = EngineConfig.Headless(2, 48000)
+	let engine = match Engine.Init(cfg) {
+		.Ok(e) => e
+		.Err(e) => {
+			t.Fail("Engine.Init(Headless) failed: " + e.ToString())
+			return
+		}
+	}
+
+	let tmpDir = match os.LookupEnv("TEMP") {
+		.Some(v) => v
+		.None => match os.LookupEnv("TMPDIR") {
+			.Some(v) => v
+			.None => "/tmp"
+		}
+	}
+	let wavPath = tmpDir + "/lin_miniaudio_test_zd5_guard.wav"
+	let wavBytes = BuildTinyWavBytes(128)
+	match fs.WriteBytes(wavPath, wavBytes) {
+		.Ok(_) => {}
+		.Err(_) => {
+			engine.Close()
+			t.Fail("failed to write temporary WAV test file")
+			return
+		}
+	}
+	defer {
+		_ = fs.Remove(wavPath)
+	}
+
+	let sound = match engine.LoadSound(wavPath, MA_SOUND_FLAG_DECODE as U32) {
+		.Ok(s) => s
+		.Err(e) => {
+			engine.Close()
+			t.Fail("LoadSound failed: " + e.ToString())
+			return
+		}
+	}
+	let cloned = match sound.Clone(MA_SOUND_FLAG_NO_SPATIALIZATION as U32) {
+		.Ok(c) => c
+		.Err(e) => {
+			sound.Close()
+			engine.Close()
+			t.Fail("Clone before close failed: " + e.ToString())
+			return
+		}
+	}
+
+	// Close the engine while both sounds are still alive, then exercise every
+	// Sound operation plus Clone. All must fail with ERR_HANDLE_CLOSED instead
+	// of dereferencing freed native engine state (UAF guard).
+	engine.Close()
+	engine.Close()
+	t.Assert(engine.IsClosed())
+	match sound.RawPtr() {
+		.None => {}
+		.Some(_) => t.Fail("sound.RawPtr() must be None after engine close")
+	}
+	match cloned.RawPtr() {
+		.None => {}
+		.Some(_) => t.Fail("cloned.RawPtr() must be None after engine close")
+	}
+
+	t.Assert(IsHandleClosedResult[Unit](sound.Start()))
+	t.Assert(IsHandleClosedResult[Unit](sound.Stop()))
+	t.Assert(IsHandleClosedResult[Unit](sound.StopWithFadeMs(10)))
+	t.Assert(IsHandleClosedResult[Unit](sound.StopWithFadeFrames(10)))
+	t.Assert(IsHandleClosedResult[Unit](sound.ResetStopTimeAndFade()))
+	t.Assert(IsHandleClosedResult[Unit](sound.SetVolume(0.5)))
+	t.Assert(IsHandleClosedResult[F32](sound.Volume()))
+	t.Assert(IsHandleClosedResult[Unit](sound.SetPan(0.25)))
+	t.Assert(IsHandleClosedResult[F32](sound.Pan()))
+	t.Assert(IsHandleClosedResult[Unit](sound.SetPanMode(ma_pan_mode_balance)))
+	t.Assert(IsHandleClosedResult[ma_pan_mode](sound.PanMode()))
+	t.Assert(IsHandleClosedResult[Unit](sound.SetPitch(1.0)))
+	t.Assert(IsHandleClosedResult[F32](sound.Pitch()))
+	t.Assert(IsHandleClosedResult[Unit](sound.SetLooping(true)))
+	t.Assert(IsHandleClosedResult[Bool](sound.IsLooping()))
+	t.Assert(IsHandleClosedResult[Bool](sound.IsPlaying()))
+	t.Assert(IsHandleClosedResult[Bool](sound.AtEnd()))
+	t.Assert(IsHandleClosedResult[Unit](sound.SeekToPcmFrame(0)))
+	t.Assert(IsHandleClosedResult[Unit](sound.SeekToSecond(0.0)))
+	t.Assert(IsHandleClosedResult[U64](sound.CursorInPcmFrames()))
+	t.Assert(IsHandleClosedResult[U64](sound.LengthInPcmFrames()))
+	t.Assert(IsHandleClosedResult[F32](sound.CursorInSeconds()))
+	t.Assert(IsHandleClosedResult[F32](sound.LengthInSeconds()))
+	t.Assert(IsHandleClosedResult[Unit](sound.SetFadeInMs(1.0, 0.0, 10)))
+	t.Assert(IsHandleClosedResult[Unit](sound.SetFadeInPcmFrames(1.0, 0.0, 10)))
+	t.Assert(IsHandleClosedResult[Unit](sound.SetEndCallback(.Some(ffi.CFunc.Of(NoopSoundEndCallback)), .None)))
+	t.Assert(IsHandleClosedResult[Unit](sound.SetSpatializationEnabled(true)))
+	t.Assert(IsHandleClosedResult[Bool](sound.IsSpatializationEnabled()))
+	t.Assert(IsHandleClosedResult[Unit](sound.SetPinnedListenerIndex(0)))
+	t.Assert(IsHandleClosedResult[U32](sound.PinnedListenerIndex()))
+	t.Assert(IsHandleClosedResult[U32](sound.ListenerIndex()))
+	t.Assert(IsHandleClosedResult[Unit](sound.SetPosition(Vec3.New(1.0, 2.0, 3.0))))
+	t.Assert(IsHandleClosedResult[Vec3](sound.Position()))
+	t.Assert(IsHandleClosedResult[Unit](sound.SetDirection(Vec3.New(0.0, 0.0, -1.0))))
+	t.Assert(IsHandleClosedResult[Vec3](sound.Direction()))
+	t.Assert(IsHandleClosedResult[Unit](sound.SetVelocity(Vec3.Zero())))
+	t.Assert(IsHandleClosedResult[Vec3](sound.Velocity()))
+	t.Assert(IsHandleClosedResult[Unit](sound.SetAttenuationModel(ma_attenuation_model_linear)))
+	t.Assert(IsHandleClosedResult[ma_attenuation_model](sound.AttenuationModel()))
+	t.Assert(IsHandleClosedResult[Unit](sound.SetPositioning(ma_positioning_relative)))
+	t.Assert(IsHandleClosedResult[ma_positioning](sound.Positioning()))
+	t.Assert(IsHandleClosedResult[Unit](sound.SetRolloff(1.0)))
+	t.Assert(IsHandleClosedResult[F32](sound.Rolloff()))
+	t.Assert(IsHandleClosedResult[Unit](sound.SetMinGain(0.0)))
+	t.Assert(IsHandleClosedResult[F32](sound.MinGain()))
+	t.Assert(IsHandleClosedResult[Unit](sound.SetMaxGain(1.0)))
+	t.Assert(IsHandleClosedResult[F32](sound.MaxGain()))
+	t.Assert(IsHandleClosedResult[Unit](sound.SetMinDistance(1.0)))
+	t.Assert(IsHandleClosedResult[F32](sound.MinDistance()))
+	t.Assert(IsHandleClosedResult[Unit](sound.SetMaxDistance(10.0)))
+	t.Assert(IsHandleClosedResult[F32](sound.MaxDistance()))
+	t.Assert(IsHandleClosedResult[Unit](sound.SetCone(Cone.New(0.5, 1.5, 0.25))))
+	t.Assert(IsHandleClosedResult[Cone](sound.Cone()))
+	t.Assert(IsHandleClosedResult[Unit](sound.SetDopplerFactor(1.0)))
+	t.Assert(IsHandleClosedResult[F32](sound.DopplerFactor()))
+	t.Assert(IsHandleClosedResult[Unit](sound.SetDirectionalAttenuationFactor(1.0)))
+	t.Assert(IsHandleClosedResult[F32](sound.DirectionalAttenuationFactor()))
+	t.Assert(IsHandleClosedResult[Sound](sound.Clone(0)))
+	t.Assert(IsHandleClosedResult[Unit](cloned.Start()))
+	t.Assert(IsHandleClosedResult[Unit](cloned.SetVolume(0.25)))
+
+	// Closing sounds after their engine is closed must be safe and idempotent
+	// (no ma_sound_uninit against freed engine memory, no double-free).
+	sound.Close()
+	sound.Close()
+	cloned.Close()
+	cloned.Close()
+	t.Assert(sound.IsClosed())
+	t.Assert(cloned.IsClosed())
+	t.Assert(IsHandleClosedResult[Unit](sound.Start()))
+	t.Assert(IsHandleClosedResult[Sound](cloned.Clone(0)))
+	engine.Close()
+	t.Assert(engine.IsClosed())
+}
+
 @Test
 fun TestOpaqueStorageBoundsAndAbiNotes(t: ^testing.Test) {
 	// Documented C struct sizes for bundled upstream miniaudio 0.11.26.

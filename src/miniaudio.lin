@@ -484,6 +484,10 @@ def Engine {
 
 	pub fun Close(self) {
 		if self.state.closed { return }
+		// Mark closed before uninitializing the engine so extant Sounds observe
+		// the closed state and never dereference the engine while it is torn down
+		// or after its native storage has been freed.
+		self.state.closed = true
 		match self.state.ptr {
 			.Some(p) => {
 				self.state.api.ma_engine_uninit(.Some(p))
@@ -492,7 +496,6 @@ def Engine {
 			.None => {}
 		}
 		self.state.ptr = .None
-		self.state.closed = true
 	}
 
 	pub fun IsClosed(self) -> Bool {
@@ -639,7 +642,7 @@ def Engine {
 		.Ok(Sound{
 			state: box SoundState{
 				api: self.state.api
-				enginePtr: p
+				engineState: self.state
 				ptr: .Some(soundPtr)
 				closed: false
 			}
@@ -734,7 +737,11 @@ def Engine {
 
 struct SoundState {
 	api: ^Api
-	enginePtr: *ma_engine
+	// Shared GC-managed engine lifecycle state. Keeping the boxed `^EngineState`
+	// alive here (instead of a raw `*ma_engine`) lets Sound detect Engine.Close()
+	// without dereferencing freed native engine storage. The GC owns EngineState;
+	// Sound never frees it independently.
+	engineState: ^EngineState
 	ptr: ?*ma_sound
 	closed: Bool
 }
@@ -751,9 +758,22 @@ def Sound {
 		if self.state.closed {
 			return .Err(MiniaudioError.New(ERR_HANDLE_CLOSED, "sound is already closed"))
 		}
+		if self.state.engineState.closed {
+			return .Err(MiniaudioError.New(ERR_HANDLE_CLOSED, "engine is already closed"))
+		}
 		match self.state.ptr {
 			.Some(p) => .Ok(p)
 			.None => .Err(MiniaudioError.New(ERR_HANDLE_CLOSED, "sound handle is null"))
+		}
+	}
+
+	fun RequireEnginePtr(self) -> *ma_engine ! MiniaudioError {
+		if self.state.engineState.closed {
+			return .Err(MiniaudioError.New(ERR_HANDLE_CLOSED, "engine is already closed"))
+		}
+		match self.state.engineState.ptr {
+			.Some(p) => .Ok(p)
+			.None => .Err(MiniaudioError.New(ERR_HANDLE_CLOSED, "engine handle is null"))
 		}
 	}
 
@@ -761,9 +781,10 @@ def Sound {
 
 	pub fun Clone(self, flags: U32) -> Sound ! MiniaudioError {
 		let p = try self.RequirePtr()
+		let enginePtr = try self.RequireEnginePtr()
 		let storage = try AllocZeroed(SOUND_STORAGE_BYTES)
 		let copyPtr = storage as *ma_sound
-		let res = self.state.api.ma_sound_init_copy(.Some(self.state.enginePtr), .Some(p), flags, .None, .Some(copyPtr))
+		let res = self.state.api.ma_sound_init_copy(.Some(enginePtr), .Some(p), flags, .None, .Some(copyPtr))
 		if res != MA_SUCCESS {
 			unsafe ffi.Free(storage)
 			try CheckResult(self.state.api, res, "ma_sound_init_copy")
@@ -771,7 +792,7 @@ def Sound {
 		.Ok(Sound{
 			state: box SoundState{
 				api: self.state.api
-				enginePtr: self.state.enginePtr
+				engineState: self.state.engineState
 				ptr: .Some(copyPtr)
 				closed: false
 			}
@@ -779,18 +800,24 @@ def Sound {
 	}
 
 	/// Uninitializes and frees the sound. Idempotent.
+	///
+	/// If the parent `Engine` was already closed, its native state is gone;
+	/// skip the native `ma_sound_uninit` call and only release this sound's
+	/// own allocation to avoid dereferencing freed engine memory.
 
 	pub fun Close(self) {
 		if self.state.closed { return }
+		self.state.closed = true
 		match self.state.ptr {
 			.Some(p) => {
-				self.state.api.ma_sound_uninit(.Some(p))
+				if !self.state.engineState.closed {
+					self.state.api.ma_sound_uninit(.Some(p))
+				}
 				unsafe ffi.Free(p as *ffi.CVoid)
 			}
 			.None => {}
 		}
 		self.state.ptr = .None
-		self.state.closed = true
 	}
 
 	pub fun IsClosed(self) -> Bool {
@@ -798,7 +825,7 @@ def Sound {
 	}
 
 	pub fun RawPtr(self) -> ?*ma_sound {
-		if self.state.closed { return .None }
+		if self.state.closed || self.state.engineState.closed { return .None }
 		self.state.ptr
 	}
 
