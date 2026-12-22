@@ -5,7 +5,9 @@
 //! `EngineProcessCallback`, `SoundEndCallback`) **MUST** be annotated with `@NoGC` and
 //! avoid GC allocations, locks, blocking I/O, or heap-allocating `String`/`List` operations.
 
-import std.ffi
+import core.ffi
+import std.alloc
+import std.ffi as sffi
 
 // --- Error Codes & Structured Error ---
 
@@ -266,14 +268,14 @@ fun LoadMiniaudioApi(libPath: String) -> ^Api ! MiniaudioError {
 	}
 }
 
-/// Allocates zero-initialized unmanaged storage (`ffi.AllocBytes` uses calloc) and checks for OOM.
+/// Allocates zero-initialized unmanaged storage (`std.alloc.TryAlloc` zeroes) and checks for OOM.
 fun AllocZeroed(byteCount: I64) -> *ffi.CVoid ! MiniaudioError {
 	if byteCount <= 0 {
 		return .Err(MiniaudioError.New(ERR_INVALID_ARGUMENT, "allocation size must be greater than zero"))
 	}
-	let ptr = unsafe ffi.AllocBytes(byteCount)
-	if ptr as USize == 0 {
-		return .Err(MiniaudioError.New(ERR_ALLOCATION_FAILED, "out of memory allocating " + I64ToString(byteCount) + " bytes"))
+	let ptr = match unsafe alloc.TryAlloc[U8](byteCount) {
+		.Some(p) => p as *ffi.CVoid
+		.None => return .Err(MiniaudioError.New(ERR_ALLOCATION_FAILED, "out of memory allocating " + I64ToString(byteCount) + " bytes"))
 	}
 	.Ok(ptr)
 }
@@ -292,7 +294,7 @@ fun CheckOpaqueAbiVersion(api: ^Api, op: String) -> Unit ! MiniaudioError {
 fun CheckResult(api: ^Api, res: ma_result, op: String) -> Unit ! MiniaudioError {
 	if res == MA_SUCCESS { return .Ok(.()) }
 	let desc = match api.ma_result_description(res) {
-		.Some(p) => unsafe ffi.StringFromC(p)
+		.Some(p) => unsafe sffi.StringFromC(p)
 		.None => ResultName(res)
 	}
 	.Err(MiniaudioError.FromResult(res, op + ": " + desc))
@@ -314,7 +316,7 @@ pub fun VersionNumber() -> Version ! MiniaudioError {
 pub fun VersionString() -> String ! MiniaudioError {
 	let api = try LoadMiniaudioApi("")
 	match api.ma_version_string() {
-		.Some(p) => .Ok(unsafe ffi.StringFromC(p))
+		.Some(p) => .Ok(unsafe sffi.StringFromC(p))
 		.None => .Err(MiniaudioError.New(ERR_MINIAUDIO_FAILURE, "ma_version_string returned null"))
 	}
 }
@@ -323,7 +325,7 @@ pub fun VersionString() -> String ! MiniaudioError {
 pub fun ResultDescription(result: ma_result) -> String ! MiniaudioError {
 	let api = try LoadMiniaudioApi("")
 	match api.ma_result_description(result) {
-		.Some(p) => .Ok(unsafe ffi.StringFromC(p))
+		.Some(p) => .Ok(unsafe sffi.StringFromC(p))
 		.None => .Ok(ResultName(result))
 	}
 }
@@ -461,7 +463,7 @@ def Engine {
 		let enginePtr = storage as *ma_engine
 		let res = api.ma_engine_init(.Some(unsafe &rawCfg), .Some(enginePtr))
 		if res != MA_SUCCESS {
-			unsafe ffi.Free(storage)
+			unsafe alloc.Free(storage)
 			try CheckResult(api, res, "ma_engine_init")
 		}
 
@@ -491,7 +493,7 @@ def Engine {
 		match self.state.ptr {
 			.Some(p) => {
 				self.state.api.ma_engine_uninit(.Some(p))
-				unsafe ffi.Free(p as *ffi.CVoid)
+				unsafe alloc.Free(p as *ffi.CVoid)
 			}
 			.None => {}
 		}
@@ -589,7 +591,7 @@ def Engine {
 		let bufBytes = totalSamples * 4
 		let rawBuf = try AllocZeroed(bufBytes)
 		defer {
-			unsafe ffi.Free(rawBuf)
+			unsafe alloc.Free(rawBuf)
 		}
 
 		var framesRead: ma_uint64 = 0
@@ -612,9 +614,12 @@ def Engine {
 		if filePath.Len() == 0 {
 			return .Err(MiniaudioError.New(ERR_INVALID_ARGUMENT, "filePath cannot be empty"))
 		}
-		let cpath = unsafe ffi.ToCString(filePath)
+		let cpath = match unsafe sffi.ToCString(filePath) {
+			.Some(cp) => cp
+			.None => return .Err(MiniaudioError.New(ERR_INVALID_ARGUMENT, "filePath contains an interior NUL byte or allocation failed"))
+		}
 		defer {
-			unsafe ffi.Free(cpath as *ffi.CVoid)
+			unsafe alloc.Free(cpath as *ffi.CVoid)
 		}
 		CheckResult(self.state.api, self.state.api.ma_engine_play_sound(.Some(p), .Some(cpath), .None), "ma_engine_play_sound")
 	}
@@ -626,16 +631,19 @@ def Engine {
 		if filePath.Len() == 0 {
 			return .Err(MiniaudioError.New(ERR_INVALID_ARGUMENT, "filePath cannot be empty"))
 		}
-		let cpath = unsafe ffi.ToCString(filePath)
+		let cpath = match unsafe sffi.ToCString(filePath) {
+			.Some(cp) => cp
+			.None => return .Err(MiniaudioError.New(ERR_INVALID_ARGUMENT, "filePath contains an interior NUL byte or allocation failed"))
+		}
 		defer {
-			unsafe ffi.Free(cpath as *ffi.CVoid)
+			unsafe alloc.Free(cpath as *ffi.CVoid)
 		}
 
 		let storage = try AllocZeroed(SOUND_STORAGE_BYTES)
 		let soundPtr = storage as *ma_sound
 		let res = self.state.api.ma_sound_init_from_file(.Some(p), .Some(cpath), flags, .None, .None, .Some(soundPtr))
 		if res != MA_SUCCESS {
-			unsafe ffi.Free(storage)
+			unsafe alloc.Free(storage)
 			try CheckResult(self.state.api, res, "ma_sound_init_from_file")
 		}
 
@@ -786,7 +794,7 @@ def Sound {
 		let copyPtr = storage as *ma_sound
 		let res = self.state.api.ma_sound_init_copy(.Some(enginePtr), .Some(p), flags, .None, .Some(copyPtr))
 		if res != MA_SUCCESS {
-			unsafe ffi.Free(storage)
+			unsafe alloc.Free(storage)
 			try CheckResult(self.state.api, res, "ma_sound_init_copy")
 		}
 		.Ok(Sound{
@@ -813,7 +821,7 @@ def Sound {
 				if !self.state.engineState.closed {
 					self.state.api.ma_sound_uninit(.Some(p))
 				}
-				unsafe ffi.Free(p as *ffi.CVoid)
+				unsafe alloc.Free(p as *ffi.CVoid)
 			}
 			.None => {}
 		}
@@ -1313,7 +1321,7 @@ def Device {
 		let devPtr = storage as *ma_device
 		let res = api.ma_device_init(.None, .Some(unsafe &rawCfg), .Some(devPtr))
 		if res != MA_SUCCESS {
-			unsafe ffi.Free(storage)
+			unsafe alloc.Free(storage)
 			try CheckResult(api, res, "ma_device_init")
 		}
 
@@ -1339,7 +1347,7 @@ def Device {
 		match self.state.ptr {
 			.Some(p) => {
 				self.state.api.ma_device_uninit(.Some(p))
-				unsafe ffi.Free(p as *ffi.CVoid)
+				unsafe alloc.Free(p as *ffi.CVoid)
 			}
 			.None => {}
 		}
@@ -1405,7 +1413,7 @@ def Device {
 		let cap: I64 = 256
 		let buf = try AllocZeroed(cap)
 		defer {
-			unsafe ffi.Free(buf)
+			unsafe alloc.Free(buf)
 		}
 		var outLen: USize = 0
 		try CheckResult(self.state.api, self.state.api.ma_device_get_name(.Some(p), deviceType, .Some(buf as *U8), cap as USize, .Some(unsafe &outLen)), "ma_device_get_name")
@@ -1416,6 +1424,6 @@ def Device {
 			let bytes = buf as *U8
 			bytes[n as I64] = 0
 		}
-		.Ok(unsafe ffi.StringFromBytes(buf as *U8, n as I64))
+		.Ok(unsafe sffi.StringFromBytes(buf as *U8, n as I64))
 	}
 }

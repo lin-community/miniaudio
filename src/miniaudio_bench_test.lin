@@ -1,0 +1,29 @@
+@file:When(BuildTarget.IS_TEST)
+
+import std.testing
+
+@Bench
+fun BenchBytesPerFrameF32Stereo(b: ^testing.Bench) {
+	b.Iter(() => { b.Keep(BytesPerFrame(ma_format_f32, 2)) })
+}
+
+@Bench
+fun BenchEngineConfigValidateHeadless(b: ^testing.Bench) {
+	let cfg = EngineConfig.Headless(2, 48000)
+	b.Iter(() => {
+		match cfg.Validate() {
+			.Ok(_) => b.Keep(1)
+			.Err(_) => b.Keep(0)
+		}
+	})
+}
+
+@Bench
+fun BenchResolveLibraryCandidatesMacOS(b: ^testing.Bench) {
+	b.Iter(() => { b.Keep(ResolveLibraryCandidates("", "/opt/libminiaudio.dylib", "macos").Len()) })
+}
+
+@Bench
+fun BenchResultNameLookup(b: ^testing.Bench) {
+	b.Iter(() => { b.Keep(ResultName(MA_INVALID_ARGS).Len()) })
+}

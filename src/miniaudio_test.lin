@@ -1,7 +1,8 @@
 @file:When(BuildTarget.IS_TEST)
 
 import core.atomic
-import std.ffi
+import core.ffi
+import std.alloc
 import std.fs
 import std.os
 import std.testing
@@ -459,7 +460,7 @@ fun TestNativeSoundAndNoGcProcessCallback(t: ^testing.Test) {
 	}
 	let wavPath = tmpDir + "/lin_miniaudio_test_tone.wav"
 	let wavBytes = BuildTinyWavBytes(256)
-	match fs.WriteBytes(wavPath, wavBytes) {
+	match fs.WriteBytes(wavPath, wavBytes.AsSlice()) {
 		.Ok(_) => {}
 		.Err(_) => {
 			t.Fail("failed to write temporary WAV test file")
@@ -621,7 +622,7 @@ fun TestSoundOperationsRejectedAfterEngineClose(t: ^testing.Test) {
 	}
 	let wavPath = tmpDir + "/lin_miniaudio_test_zd5_guard.wav"
 	let wavBytes = BuildTinyWavBytes(128)
-	match fs.WriteBytes(wavPath, wavBytes) {
+	match fs.WriteBytes(wavPath, wavBytes.AsSlice()) {
 		.Ok(_) => {}
 		.Err(_) => {
 			engine.Close()
@@ -1036,7 +1037,7 @@ fun TestAllocZeroedNullAndBoundsHandling(t: ^testing.Test) {
 	match AllocZeroed(0) {
 		.Ok(p) => {
 			if p as USize != 0 {
-				unsafe ffi.Free(p)
+				unsafe alloc.Free(p)
 			}
 			t.Fail("expected zero-size allocation to fail")
 		}
@@ -1045,7 +1046,7 @@ fun TestAllocZeroedNullAndBoundsHandling(t: ^testing.Test) {
 	match AllocZeroed(-8) {
 		.Ok(p) => {
 			if p as USize != 0 {
-				unsafe ffi.Free(p)
+				unsafe alloc.Free(p)
 			}
 			t.Fail("expected negative allocation to fail")
 		}
@@ -1061,10 +1062,54 @@ fun TestAllocZeroedNullAndBoundsHandling(t: ^testing.Test) {
 					t.Equal(bytes[i] as I64, 0)
 					i += 1
 				}
-				ffi.Free(p)
+				alloc.Free(p)
 			}
 		}
 		.Err(e) => t.Fail("64-byte allocation failed: " + e.ToString())
+	}
+}
+
+@Test
+fun TestAdversarialInteriorNulPathAndConfigBounds(t: ^testing.Test) {
+	// Interior NUL cannot be represented as a C string: the loader must reject it cleanly.
+	match LoadApi("bad\0path") {
+		.Ok(_) => t.Fail("expected interior NUL library path to fail")
+		.Err(e) => t.Equal(e.code, ERR_LIBRARY_NOT_FOUND)
+	}
+	match LoadLibraryFrom("bad\0path") {
+		.Ok(_) => t.Fail("expected interior NUL LoadLibraryFrom path to fail")
+		.Err(e) => t.Equal(e.code, ERR_LIBRARY_NOT_FOUND)
+	}
+	// Candidate lists contain neither empty strings nor duplicates.
+	let list = ResolveLibraryCandidates("", "", "linux")
+	t.Assert(list.Len() >= 2)
+	var i: I64 = 0
+	for i < list.Len() {
+		t.Assert(list[i].Len() > 0)
+		var j: I64 = i + 1
+		for j < list.Len() {
+			t.Assert(list[i] != list[j])
+			j += 1
+		}
+		i += 1
+	}
+	// Out-of-range configuration fields are rejected before any FFI call.
+	var badListeners = EngineConfig.Default()
+	badListeners.listenerCount = MA_ENGINE_MAX_LISTENERS as U32 + 1
+	match badListeners.Validate() {
+		.Ok(_) => t.Fail("expected error for listenerCount above maximum")
+		.Err(e) => t.Equal(e.code, ERR_INVALID_ARGUMENT)
+	}
+	var badChannels = EngineConfig.Default()
+	badChannels.channels = MA_MAX_CHANNELS as U32 + 1
+	match badChannels.Validate() {
+		.Ok(_) => t.Fail("expected error for channels above MA_MAX_CHANNELS")
+		.Err(e) => t.Equal(e.code, ERR_INVALID_ARGUMENT)
+	}
+	// Zero-byte allocation stays rejected without touching the native library.
+	match AllocZeroed(0) {
+		.Ok(_) => t.Fail("expected zero-byte allocation to fail")
+		.Err(e) => t.Equal(e.code, ERR_INVALID_ARGUMENT)
 	}
 }
 
