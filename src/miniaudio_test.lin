@@ -1,7 +1,7 @@
 @file:When(BuildTarget.IS_TEST)
 
 import core.atomic
-import std.ffi
+import core.ffi
 import std.fs
 import std.os
 import std.testing
@@ -459,7 +459,7 @@ fun TestNativeSoundAndNoGcProcessCallback(t: ^testing.Test) {
 	}
 	let wavPath = tmpDir + "/lin_miniaudio_test_tone.wav"
 	let wavBytes = BuildTinyWavBytes(256)
-	match fs.WriteBytes(wavPath, wavBytes) {
+	match fs.WriteBytes(wavPath, wavBytes.AsSlice()) {
 		.Ok(_) => {}
 		.Err(_) => {
 			t.Fail("failed to write temporary WAV test file")
@@ -471,7 +471,6 @@ fun TestNativeSoundAndNoGcProcessCallback(t: ^testing.Test) {
 	}
 
 	let sound = match engine.LoadSound(wavPath, MA_SOUND_FLAG_DECODE as U32) {
-
 		.Ok(s) => s
 		.Err(e) => {
 			t.Fail("LoadSound failed: " + e.ToString())
