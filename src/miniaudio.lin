@@ -275,7 +275,7 @@ fun AllocZeroed(byteCount: I64) -> *ffi.CVoid ! MiniaudioError {
 	}
 	let ptr = match unsafe alloc.TryAlloc[U8](byteCount) {
 		.Some(p) => p as *ffi.CVoid
-		.None => return .Err(MiniaudioError.New(ERR_ALLOCATION_FAILED, "out of memory allocating " + I64ToString(byteCount) + " bytes"))
+		.None => return .Err(MiniaudioError.New(ERR_ALLOCATION_FAILED, "out of memory allocating " + byteCount.ToString() + " bytes"))
 	}
 	.Ok(ptr)
 }
