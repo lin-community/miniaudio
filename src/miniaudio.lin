@@ -273,6 +273,7 @@ fun AllocZeroed(byteCount: I64) -> *ffi.CVoid ! MiniaudioError {
 	if byteCount <= 0 {
 		return .Err(MiniaudioError.New(ERR_INVALID_ARGUMENT, "allocation size must be greater than zero"))
 	}
+	// SAFETY: allocates raw heap storage for validated element count; initialized and freed by this owner.
 	let ptr = match unsafe alloc.TryAlloc[U8](byteCount) {
 		.Some(p) => p as *ffi.CVoid
 		.None => return .Err(MiniaudioError.New(ERR_ALLOCATION_FAILED, "out of memory allocating " + byteCount.ToString() + " bytes"))
@@ -284,6 +285,7 @@ fun CheckOpaqueAbiVersion(api: ^Api, op: String) -> Unit ! MiniaudioError {
 	var major: ma_uint32 = 0
 	var minor: ma_uint32 = 0
 	var revision: ma_uint32 = 0
+	// SAFETY: stack local remains alive and exclusively referenced for the duration of this synchronous FFI call.
 	api.ma_version(.Some(unsafe &major), .Some(unsafe &minor), .Some(unsafe &revision))
 	if !OpaqueStorageVersionSupported(major, minor) {
 		return .Err(MiniaudioError.New(ERR_INVALID_ARGUMENT, op + ": unsupported miniaudio ABI " + U32ToString(major) + "." + U32ToString(minor) + "." + U32ToString(revision) + " (opaque storage bounded for 0.11.x)"))
@@ -294,6 +296,7 @@ fun CheckOpaqueAbiVersion(api: ^Api, op: String) -> Unit ! MiniaudioError {
 fun CheckResult(api: ^Api, res: ma_result, op: String) -> Unit ! MiniaudioError {
 	if res == MA_SUCCESS { return .Ok(.()) }
 	let desc = match api.ma_result_description(res) {
+		// SAFETY: pointer is a non-null NUL-terminated C string returned by the native library for this scope.
 		.Some(p) => unsafe sffi.StringFromC(p)
 		.None => ResultName(res)
 	}
@@ -308,6 +311,7 @@ pub fun VersionNumber() -> Version ! MiniaudioError {
 	var major: ma_uint32 = 0
 	var minor: ma_uint32 = 0
 	var revision: ma_uint32 = 0
+	// SAFETY: stack local remains alive and exclusively referenced for the duration of this synchronous FFI call.
 	api.ma_version(.Some(unsafe &major), .Some(unsafe &minor), .Some(unsafe &revision))
 	.Ok(Version.New(major, minor, revision))
 }
@@ -316,6 +320,7 @@ pub fun VersionNumber() -> Version ! MiniaudioError {
 pub fun VersionString() -> String ! MiniaudioError {
 	let api = try LoadMiniaudioApi("")
 	match api.ma_version_string() {
+		// SAFETY: pointer is a non-null NUL-terminated C string returned by the native library for this scope.
 		.Some(p) => .Ok(unsafe sffi.StringFromC(p))
 		.None => .Err(MiniaudioError.New(ERR_MINIAUDIO_FAILURE, "ma_version_string returned null"))
 	}
@@ -325,6 +330,7 @@ pub fun VersionString() -> String ! MiniaudioError {
 pub fun ResultDescription(result: ma_result) -> String ! MiniaudioError {
 	let api = try LoadMiniaudioApi("")
 	match api.ma_result_description(result) {
+		// SAFETY: pointer is a non-null NUL-terminated C string returned by the native library for this scope.
 		.Some(p) => .Ok(unsafe sffi.StringFromC(p))
 		.None => .Ok(ResultName(result))
 	}
@@ -461,8 +467,10 @@ def Engine {
 
 		let storage = try AllocZeroed(ENGINE_STORAGE_BYTES)
 		let enginePtr = storage as *ma_engine
+		// SAFETY: stack local remains alive and exclusively referenced for the duration of this synchronous FFI call.
 		let res = api.ma_engine_init(.Some(unsafe &rawCfg), .Some(enginePtr))
 		if res != MA_SUCCESS {
+			// SAFETY: pointer was allocated by ToCString/TryAlloc and is freed once after C consumers finish.
 			unsafe alloc.Free(storage)
 			try CheckResult(api, res, "ma_engine_init")
 		}
@@ -493,6 +501,7 @@ def Engine {
 		match self.state.ptr {
 			.Some(p) => {
 				self.state.api.ma_engine_uninit(.Some(p))
+				// SAFETY: pointer was allocated by ToCString/TryAlloc and is freed once after C consumers finish.
 				unsafe alloc.Free(p as *ffi.CVoid)
 			}
 			.None => {}
@@ -591,16 +600,19 @@ def Engine {
 		let bufBytes = totalSamples * 4
 		let rawBuf = try AllocZeroed(bufBytes)
 		defer {
+			// SAFETY: pointer was allocated by ToCString/TryAlloc and is freed once after C consumers finish.
 			unsafe alloc.Free(rawBuf)
 		}
 
 		var framesRead: ma_uint64 = 0
+		// SAFETY: stack local remains alive and exclusively referenced for the duration of this synchronous FFI call.
 		try CheckResult(self.state.api, self.state.api.ma_engine_read_pcm_frames(.Some(p), .Some(rawBuf), frameCount, .Some(unsafe &framesRead)), "ma_engine_read_pcm_frames")
 
 		let sampleCount = framesRead as I64 * channels as I64
 		let f32Ptr = rawBuf as *F32
 		var i: I64 = 0
 		for i < sampleCount {
+			// SAFETY: pointer is non-null and indexed strictly within validated native buffer bounds.
 			out.Push(unsafe f32Ptr[i])
 			i += 1
 		}
@@ -614,11 +626,13 @@ def Engine {
 		if filePath.Len() == 0 {
 			return .Err(MiniaudioError.New(ERR_INVALID_ARGUMENT, "filePath cannot be empty"))
 		}
+		// SAFETY: allocates a NUL-terminated C string owned by this scope and released via defer alloc.Free.
 		let cpath = match unsafe sffi.ToCString(filePath) {
 			.Some(cp) => cp
 			.None => return .Err(MiniaudioError.New(ERR_INVALID_ARGUMENT, "filePath contains an interior NUL byte or allocation failed"))
 		}
 		defer {
+			// SAFETY: pointer was allocated by ToCString/TryAlloc and is freed once after C consumers finish.
 			unsafe alloc.Free(cpath as *ffi.CVoid)
 		}
 		CheckResult(self.state.api, self.state.api.ma_engine_play_sound(.Some(p), .Some(cpath), .None), "ma_engine_play_sound")
@@ -631,11 +645,13 @@ def Engine {
 		if filePath.Len() == 0 {
 			return .Err(MiniaudioError.New(ERR_INVALID_ARGUMENT, "filePath cannot be empty"))
 		}
+		// SAFETY: allocates a NUL-terminated C string owned by this scope and released via defer alloc.Free.
 		let cpath = match unsafe sffi.ToCString(filePath) {
 			.Some(cp) => cp
 			.None => return .Err(MiniaudioError.New(ERR_INVALID_ARGUMENT, "filePath contains an interior NUL byte or allocation failed"))
 		}
 		defer {
+			// SAFETY: pointer was allocated by ToCString/TryAlloc and is freed once after C consumers finish.
 			unsafe alloc.Free(cpath as *ffi.CVoid)
 		}
 
@@ -643,6 +659,7 @@ def Engine {
 		let soundPtr = storage as *ma_sound
 		let res = self.state.api.ma_sound_init_from_file(.Some(p), .Some(cpath), flags, .None, .None, .Some(soundPtr))
 		if res != MA_SUCCESS {
+			// SAFETY: pointer was allocated by ToCString/TryAlloc and is freed once after C consumers finish.
 			unsafe alloc.Free(storage)
 			try CheckResult(self.state.api, res, "ma_sound_init_from_file")
 		}
@@ -713,6 +730,7 @@ def Engine {
 		var inner: F32 = 0.0
 		var outer: F32 = 0.0
 		var gain: F32 = 0.0
+		// SAFETY: stack local remains alive and exclusively referenced for the duration of this synchronous FFI call.
 		self.state.api.ma_engine_listener_get_cone(.Some(p), index, .Some(unsafe &inner), .Some(unsafe &outer), .Some(unsafe &gain))
 		.Ok(Cone.New(inner, outer, gain))
 	}
@@ -794,6 +812,7 @@ def Sound {
 		let copyPtr = storage as *ma_sound
 		let res = self.state.api.ma_sound_init_copy(.Some(enginePtr), .Some(p), flags, .None, .Some(copyPtr))
 		if res != MA_SUCCESS {
+			// SAFETY: pointer was allocated by ToCString/TryAlloc and is freed once after C consumers finish.
 			unsafe alloc.Free(storage)
 			try CheckResult(self.state.api, res, "ma_sound_init_copy")
 		}
@@ -821,6 +840,7 @@ def Sound {
 				if !self.state.engineState.closed {
 					self.state.api.ma_sound_uninit(.Some(p))
 				}
+				// SAFETY: pointer was allocated by ToCString/TryAlloc and is freed once after C consumers finish.
 				unsafe alloc.Free(p as *ffi.CVoid)
 			}
 			.None => {}
@@ -942,6 +962,7 @@ def Sound {
 	pub fun CursorInPcmFrames(self) -> U64 ! MiniaudioError {
 		let p = try self.RequirePtr()
 		var cursor: ma_uint64 = 0
+		// SAFETY: stack local remains alive and exclusively referenced for the duration of this synchronous FFI call.
 		try CheckResult(self.state.api, self.state.api.ma_sound_get_cursor_in_pcm_frames(.Some(p), .Some(unsafe &cursor)), "ma_sound_get_cursor_in_pcm_frames")
 		.Ok(cursor)
 	}
@@ -949,6 +970,7 @@ def Sound {
 	pub fun LengthInPcmFrames(self) -> U64 ! MiniaudioError {
 		let p = try self.RequirePtr()
 		var length: ma_uint64 = 0
+		// SAFETY: stack local remains alive and exclusively referenced for the duration of this synchronous FFI call.
 		try CheckResult(self.state.api, self.state.api.ma_sound_get_length_in_pcm_frames(.Some(p), .Some(unsafe &length)), "ma_sound_get_length_in_pcm_frames")
 		.Ok(length)
 	}
@@ -956,6 +978,7 @@ def Sound {
 	pub fun CursorInSeconds(self) -> F32 ! MiniaudioError {
 		let p = try self.RequirePtr()
 		var cursor: F32 = 0.0
+		// SAFETY: stack local remains alive and exclusively referenced for the duration of this synchronous FFI call.
 		try CheckResult(self.state.api, self.state.api.ma_sound_get_cursor_in_seconds(.Some(p), .Some(unsafe &cursor)), "ma_sound_get_cursor_in_seconds")
 		.Ok(cursor)
 	}
@@ -963,6 +986,7 @@ def Sound {
 	pub fun LengthInSeconds(self) -> F32 ! MiniaudioError {
 		let p = try self.RequirePtr()
 		var length: F32 = 0.0
+		// SAFETY: stack local remains alive and exclusively referenced for the duration of this synchronous FFI call.
 		try CheckResult(self.state.api, self.state.api.ma_sound_get_length_in_seconds(.Some(p), .Some(unsafe &length)), "ma_sound_get_length_in_seconds")
 		.Ok(length)
 	}
@@ -1137,6 +1161,7 @@ def Sound {
 		var inner: F32 = 0.0
 		var outer: F32 = 0.0
 		var gain: F32 = 0.0
+		// SAFETY: stack local remains alive and exclusively referenced for the duration of this synchronous FFI call.
 		self.state.api.ma_sound_get_cone(.Some(p), .Some(unsafe &inner), .Some(unsafe &outer), .Some(unsafe &gain))
 		.Ok(Cone.New(inner, outer, gain))
 	}
@@ -1319,8 +1344,10 @@ def Device {
 
 		let storage = try AllocZeroed(DEVICE_STORAGE_BYTES)
 		let devPtr = storage as *ma_device
+		// SAFETY: stack local remains alive and exclusively referenced for the duration of this synchronous FFI call.
 		let res = api.ma_device_init(.None, .Some(unsafe &rawCfg), .Some(devPtr))
 		if res != MA_SUCCESS {
+			// SAFETY: pointer was allocated by ToCString/TryAlloc and is freed once after C consumers finish.
 			unsafe alloc.Free(storage)
 			try CheckResult(api, res, "ma_device_init")
 		}
@@ -1347,6 +1374,7 @@ def Device {
 		match self.state.ptr {
 			.Some(p) => {
 				self.state.api.ma_device_uninit(.Some(p))
+				// SAFETY: pointer was allocated by ToCString/TryAlloc and is freed once after C consumers finish.
 				unsafe alloc.Free(p as *ffi.CVoid)
 			}
 			.None => {}
@@ -1392,6 +1420,7 @@ def Device {
 	pub fun MasterVolume(self) -> F32 ! MiniaudioError {
 		let p = try self.RequirePtr()
 		var vol: F32 = 0.0
+		// SAFETY: stack local remains alive and exclusively referenced for the duration of this synchronous FFI call.
 		try CheckResult(self.state.api, self.state.api.ma_device_get_master_volume(.Some(p), .Some(unsafe &vol)), "ma_device_get_master_volume")
 		.Ok(vol)
 	}
@@ -1404,6 +1433,7 @@ def Device {
 	pub fun MasterVolumeDb(self) -> F32 ! MiniaudioError {
 		let p = try self.RequirePtr()
 		var gainDb: F32 = 0.0
+		// SAFETY: stack local remains alive and exclusively referenced for the duration of this synchronous FFI call.
 		try CheckResult(self.state.api, self.state.api.ma_device_get_master_volume_db(.Some(p), .Some(unsafe &gainDb)), "ma_device_get_master_volume_db")
 		.Ok(gainDb)
 	}
@@ -1413,17 +1443,21 @@ def Device {
 		let cap: I64 = 256
 		let buf = try AllocZeroed(cap)
 		defer {
+			// SAFETY: pointer was allocated by ToCString/TryAlloc and is freed once after C consumers finish.
 			unsafe alloc.Free(buf)
 		}
 		var outLen: USize = 0
+		// SAFETY: stack local remains alive and exclusively referenced for the duration of this synchronous FFI call.
 		try CheckResult(self.state.api, self.state.api.ma_device_get_name(.Some(p), deviceType, .Some(buf as *U8), cap as USize, .Some(unsafe &outLen)), "ma_device_get_name")
 		// Always NUL-terminate within bounds and honor the returned length.
 		let maxLen = (cap - 1) as USize
 		let n = if outLen > maxLen { maxLen } else { outLen }
+		// SAFETY: n <= cap - 1 keeps the NUL-terminator write strictly within the allocated buf capacity.
 		unsafe {
 			let bytes = buf as *U8
 			bytes[n as I64] = 0
 		}
+		// SAFETY: pointer and validated byte length refer to a live buffer owned by the native library.
 		.Ok(unsafe sffi.StringFromBytes(buf as *U8, n as I64))
 	}
 }
