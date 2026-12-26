@@ -2,11 +2,11 @@
 
 [miniaudio](https://miniaud.io/) (`v0.11.26`) C API dynamic FFI bindings and idiomatic Lin wrappers for high-level audio engine/sound playback, 3D spatialization, and low-level audio device I/O.
 
-Raw bindings (`src/raw.lin`) are generated from `headers/miniaudio_api.h` (curated from the archived official `headers/miniaudio.h` v0.11.26) using `bindgen --mode dynamic` (`std.ffi` + `LoadLibraryA`/`dlopen`, zero link-time C toolchain dependency).
+Raw bindings (`src/raw.lin`) are generated from `headers/miniaudio_api.h` (curated from the archived official `headers/miniaudio.h` v0.11.26) using `bindgen --mode dynamic` (`core.ffi` C ABI types, `std.ffi` C-string helpers, and `LoadLibraryA`/`dlopen` dynamic loading, zero link-time C toolchain dependency).
 
 ## Features
 
-- **Dynamic Loading (`std.ffi`)**: Loads `miniaudio` at runtime with cross-platform candidate resolution (`miniaudio.dll` / `libminiaudio.so` / `libminiaudio.dylib`) and `LIN_MINIAUDIO_LIB` environment variable override.
+- **Dynamic Loading (`core.ffi` + `std.ffi`)**: Loads `miniaudio` at runtime with cross-platform candidate resolution (`miniaudio.dll` / `libminiaudio.so` / `libminiaudio.dylib`) and `LIN_MINIAUDIO_LIB` environment variable override.
 - **High-Level `Engine` & `Sound` APIs**:
   - `Engine.InitDefault()` / `Engine.Init(config)` / `EngineConfig.Headless(channels, sampleRate)` (offline mixing without audio hardware).
   - Fire-and-forget `engine.PlaySound(path)` and controllable `Sound` via `engine.LoadSound(path, flags)` and `sound.Clone(flags)`.
@@ -69,7 +69,7 @@ Every Lin function passed to these callbacks **MUST** obey the following rules:
 
 ```lin
 import core.atomic
-import std.ffi
+import core.ffi
 import miniaudio
 
 unsafe var gFramesProcessed: atomic.I64 = atomic.I64.New(0)
@@ -127,7 +127,7 @@ fun main() -> Unit ! miniaudio.MiniaudioError {
 ### Low-Level Audio Device
 
 ```lin
-import std.ffi
+import core.ffi
 import miniaudio
 
 @NoGC
@@ -156,6 +156,18 @@ fun OpenPlaybackDevice() -> Unit ! miniaudio.MiniaudioError {
 	.Ok(.())
 }
 ```
+
+## Opaque Struct Storage Bounds
+
+`ma_engine`, `ma_sound`, and `ma_device` are opaque C structs placed into raw heap buffers by the wrapper. Against upstream miniaudio **0.11.26** their C sizes are:
+
+| C type | `sizeof` (0.11.26) | Lin storage buffer |
+| :--- | ---: | ---: |
+| `ma_engine` | 1360 bytes | `ENGINE_STORAGE_BYTES = 4096` |
+| `ma_sound` | 1024 bytes | `SOUND_STORAGE_BYTES = 4096` |
+| `ma_device` | 3944 bytes | `DEVICE_STORAGE_BYTES = 8192` |
+
+`Engine.InitWithLib` / `Device.InitWithLib` verify the loaded runtime reports the supported **0.11.x** ABI family before using these buffers. `AllocZeroed` relies on `std.alloc.TryAlloc` zero-initialization and returns `ERR_ALLOCATION_FAILED` on OOM. C ABI scalar/function-pointer types come from `core.ffi`; `std.ffi` is used only for C-string conversion helpers.
 
 ## Regenerating Raw Bindings
 

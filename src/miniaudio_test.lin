@@ -2,6 +2,7 @@
 
 import core.atomic
 import core.ffi
+import std.alloc
 import std.fs
 import std.os
 import std.testing
@@ -590,4 +591,659 @@ fun TestNativeSoundAndNoGcProcessCallback(t: ^testing.Test) {
 	}
 	sound.Close()
 	t.Assert(sound.IsClosed())
+}
+
+fun IsHandleClosedResult[T](res: T ! MiniaudioError) -> Bool {
+	match res {
+		.Ok(_) => false
+		.Err(e) => e.IsHandleClosed()
+	}
+}
+
+@Test
+fun TestSoundOperationsRejectedAfterEngineClose(t: ^testing.Test) {
+	if !IsAvailable() { return }
+
+	let cfg = EngineConfig.Headless(2, 48000)
+	let engine = match Engine.Init(cfg) {
+		.Ok(e) => e
+		.Err(e) => {
+			t.Fail("Engine.Init(Headless) failed: " + e.ToString())
+			return
+		}
+	}
+
+	let tmpDir = match os.LookupEnv("TEMP") {
+		.Some(v) => v
+		.None => match os.LookupEnv("TMPDIR") {
+			.Some(v) => v
+			.None => "/tmp"
+		}
+	}
+	let wavPath = tmpDir + "/lin_miniaudio_test_zd5_guard.wav"
+	let wavBytes = BuildTinyWavBytes(128)
+	match fs.WriteBytes(wavPath, wavBytes.AsSlice()) {
+		.Ok(_) => {}
+		.Err(_) => {
+			engine.Close()
+			t.Fail("failed to write temporary WAV test file")
+			return
+		}
+	}
+	defer {
+		_ = fs.Remove(wavPath)
+	}
+
+	let sound = match engine.LoadSound(wavPath, MA_SOUND_FLAG_DECODE as U32) {
+		.Ok(s) => s
+		.Err(e) => {
+			engine.Close()
+			t.Fail("LoadSound failed: " + e.ToString())
+			return
+		}
+	}
+	let cloned = match sound.Clone(MA_SOUND_FLAG_NO_SPATIALIZATION as U32) {
+		.Ok(c) => c
+		.Err(e) => {
+			sound.Close()
+			engine.Close()
+			t.Fail("Clone before close failed: " + e.ToString())
+			return
+		}
+	}
+
+	// Close the engine while both sounds are still alive, then exercise every
+	// Sound operation plus Clone. All must fail with ERR_HANDLE_CLOSED instead
+	// of dereferencing freed native engine state (UAF guard).
+	engine.Close()
+	engine.Close()
+	t.Assert(engine.IsClosed())
+	match sound.RawPtr() {
+		.None => {}
+		.Some(_) => t.Fail("sound.RawPtr() must be None after engine close")
+	}
+	match cloned.RawPtr() {
+		.None => {}
+		.Some(_) => t.Fail("cloned.RawPtr() must be None after engine close")
+	}
+
+	t.Assert(IsHandleClosedResult[Unit](sound.Start()))
+	t.Assert(IsHandleClosedResult[Unit](sound.Stop()))
+	t.Assert(IsHandleClosedResult[Unit](sound.StopWithFadeMs(10)))
+	t.Assert(IsHandleClosedResult[Unit](sound.StopWithFadeFrames(10)))
+	t.Assert(IsHandleClosedResult[Unit](sound.ResetStopTimeAndFade()))
+	t.Assert(IsHandleClosedResult[Unit](sound.SetVolume(0.5)))
+	t.Assert(IsHandleClosedResult[F32](sound.Volume()))
+	t.Assert(IsHandleClosedResult[Unit](sound.SetPan(0.25)))
+	t.Assert(IsHandleClosedResult[F32](sound.Pan()))
+	t.Assert(IsHandleClosedResult[Unit](sound.SetPanMode(ma_pan_mode_balance)))
+	t.Assert(IsHandleClosedResult[ma_pan_mode](sound.PanMode()))
+	t.Assert(IsHandleClosedResult[Unit](sound.SetPitch(1.0)))
+	t.Assert(IsHandleClosedResult[F32](sound.Pitch()))
+	t.Assert(IsHandleClosedResult[Unit](sound.SetLooping(true)))
+	t.Assert(IsHandleClosedResult[Bool](sound.IsLooping()))
+	t.Assert(IsHandleClosedResult[Bool](sound.IsPlaying()))
+	t.Assert(IsHandleClosedResult[Bool](sound.AtEnd()))
+	t.Assert(IsHandleClosedResult[Unit](sound.SeekToPcmFrame(0)))
+	t.Assert(IsHandleClosedResult[Unit](sound.SeekToSecond(0.0)))
+	t.Assert(IsHandleClosedResult[U64](sound.CursorInPcmFrames()))
+	t.Assert(IsHandleClosedResult[U64](sound.LengthInPcmFrames()))
+	t.Assert(IsHandleClosedResult[F32](sound.CursorInSeconds()))
+	t.Assert(IsHandleClosedResult[F32](sound.LengthInSeconds()))
+	t.Assert(IsHandleClosedResult[Unit](sound.SetFadeInMs(1.0, 0.0, 10)))
+	t.Assert(IsHandleClosedResult[Unit](sound.SetFadeInPcmFrames(1.0, 0.0, 10)))
+	t.Assert(IsHandleClosedResult[Unit](sound.SetEndCallback(.Some(ffi.CFunc.Of(NoopSoundEndCallback)), .None)))
+	t.Assert(IsHandleClosedResult[Unit](sound.SetSpatializationEnabled(true)))
+	t.Assert(IsHandleClosedResult[Bool](sound.IsSpatializationEnabled()))
+	t.Assert(IsHandleClosedResult[Unit](sound.SetPinnedListenerIndex(0)))
+	t.Assert(IsHandleClosedResult[U32](sound.PinnedListenerIndex()))
+	t.Assert(IsHandleClosedResult[U32](sound.ListenerIndex()))
+	t.Assert(IsHandleClosedResult[Unit](sound.SetPosition(Vec3.New(1.0, 2.0, 3.0))))
+	t.Assert(IsHandleClosedResult[Vec3](sound.Position()))
+	t.Assert(IsHandleClosedResult[Unit](sound.SetDirection(Vec3.New(0.0, 0.0, -1.0))))
+	t.Assert(IsHandleClosedResult[Vec3](sound.Direction()))
+	t.Assert(IsHandleClosedResult[Unit](sound.SetVelocity(Vec3.Zero())))
+	t.Assert(IsHandleClosedResult[Vec3](sound.Velocity()))
+	t.Assert(IsHandleClosedResult[Unit](sound.SetAttenuationModel(ma_attenuation_model_linear)))
+	t.Assert(IsHandleClosedResult[ma_attenuation_model](sound.AttenuationModel()))
+	t.Assert(IsHandleClosedResult[Unit](sound.SetPositioning(ma_positioning_relative)))
+	t.Assert(IsHandleClosedResult[ma_positioning](sound.Positioning()))
+	t.Assert(IsHandleClosedResult[Unit](sound.SetRolloff(1.0)))
+	t.Assert(IsHandleClosedResult[F32](sound.Rolloff()))
+	t.Assert(IsHandleClosedResult[Unit](sound.SetMinGain(0.0)))
+	t.Assert(IsHandleClosedResult[F32](sound.MinGain()))
+	t.Assert(IsHandleClosedResult[Unit](sound.SetMaxGain(1.0)))
+	t.Assert(IsHandleClosedResult[F32](sound.MaxGain()))
+	t.Assert(IsHandleClosedResult[Unit](sound.SetMinDistance(1.0)))
+	t.Assert(IsHandleClosedResult[F32](sound.MinDistance()))
+	t.Assert(IsHandleClosedResult[Unit](sound.SetMaxDistance(10.0)))
+	t.Assert(IsHandleClosedResult[F32](sound.MaxDistance()))
+	t.Assert(IsHandleClosedResult[Unit](sound.SetCone(Cone.New(0.5, 1.5, 0.25))))
+	t.Assert(IsHandleClosedResult[Cone](sound.Cone()))
+	t.Assert(IsHandleClosedResult[Unit](sound.SetDopplerFactor(1.0)))
+	t.Assert(IsHandleClosedResult[F32](sound.DopplerFactor()))
+	t.Assert(IsHandleClosedResult[Unit](sound.SetDirectionalAttenuationFactor(1.0)))
+	t.Assert(IsHandleClosedResult[F32](sound.DirectionalAttenuationFactor()))
+	t.Assert(IsHandleClosedResult[Sound](sound.Clone(0)))
+	t.Assert(IsHandleClosedResult[Unit](cloned.Start()))
+	t.Assert(IsHandleClosedResult[Unit](cloned.SetVolume(0.25)))
+
+	// Closing sounds after their engine is closed must be safe and idempotent
+	// (no ma_sound_uninit against freed engine memory, no double-free).
+	sound.Close()
+	sound.Close()
+	cloned.Close()
+	cloned.Close()
+	t.Assert(sound.IsClosed())
+	t.Assert(cloned.IsClosed())
+	t.Assert(IsHandleClosedResult[Unit](sound.Start()))
+	t.Assert(IsHandleClosedResult[Sound](cloned.Clone(0)))
+	engine.Close()
+	t.Assert(engine.IsClosed())
+}
+
+/// Builds a synthetic zeroed `Api` table for offline guard tests. Every function
+/// pointer is deliberately zero and `path` is empty so no native miniaudio
+/// library or C function is ever required or invoked.
+fun SyntheticZeroApi() -> ^Api {
+	box Api{
+		handle: 0 as *ffi.CVoid
+		path: ""
+		maVersion: 0 as ffi.CFunc[(?*ma_uint32, ?*ma_uint32, ?*ma_uint32) -> Unit]
+		maVersionString: 0 as ffi.CFunc[() -> ?*U8]
+		maResultDescription: 0 as ffi.CFunc[(ma_result) -> ?*U8]
+		maGetBytesPerSample: 0 as ffi.CFunc[(ma_format) -> ma_uint32]
+		maVolumeLinearToDb: 0 as ffi.CFunc[(F32) -> F32]
+		maVolumeDbToLinear: 0 as ffi.CFunc[(F32) -> F32]
+		maEngineConfigInit: 0 as ffi.CFunc[() -> ma_engine_config]
+		maEngineInit: 0 as ffi.CFunc[(?*ma_engine_config, ?*ma_engine) -> ma_result]
+		maEngineUninit: 0 as ffi.CFunc[(?*ma_engine) -> Unit]
+		maEngineReadPcmFrames: 0 as ffi.CFunc[(?*ma_engine, ?*ffi.CVoid, ma_uint64, ?*ma_uint64) -> ma_result]
+		maEngineStart: 0 as ffi.CFunc[(?*ma_engine) -> ma_result]
+		maEngineStop: 0 as ffi.CFunc[(?*ma_engine) -> ma_result]
+		maEngineGetChannels: 0 as ffi.CFunc[(?*ma_engine) -> ma_uint32]
+		maEngineGetSampleRate: 0 as ffi.CFunc[(?*ma_engine) -> ma_uint32]
+		maEngineGetTimeInPcmFrames: 0 as ffi.CFunc[(?*ma_engine) -> ma_uint64]
+		maEngineGetTimeInMilliseconds: 0 as ffi.CFunc[(?*ma_engine) -> ma_uint64]
+		maEngineSetTimeInPcmFrames: 0 as ffi.CFunc[(?*ma_engine, ma_uint64) -> ma_result]
+		maEngineSetTimeInMilliseconds: 0 as ffi.CFunc[(?*ma_engine, ma_uint64) -> ma_result]
+		maEngineSetVolume: 0 as ffi.CFunc[(?*ma_engine, F32) -> ma_result]
+		maEngineGetVolume: 0 as ffi.CFunc[(?*ma_engine) -> F32]
+		maEngineSetGainDb: 0 as ffi.CFunc[(?*ma_engine, F32) -> ma_result]
+		maEngineGetGainDb: 0 as ffi.CFunc[(?*ma_engine) -> F32]
+		maEngineGetListenerCount: 0 as ffi.CFunc[(?*ma_engine) -> ma_uint32]
+		maEngineFindClosestListener: 0 as ffi.CFunc[(?*ma_engine, F32, F32, F32) -> ma_uint32]
+		maEngineListenerSetPosition: 0 as ffi.CFunc[(?*ma_engine, ma_uint32, F32, F32, F32) -> Unit]
+		maEngineListenerGetPosition: 0 as ffi.CFunc[(?*ma_engine, ma_uint32) -> ma_vec3f]
+		maEngineListenerSetDirection: 0 as ffi.CFunc[(?*ma_engine, ma_uint32, F32, F32, F32) -> Unit]
+		maEngineListenerGetDirection: 0 as ffi.CFunc[(?*ma_engine, ma_uint32) -> ma_vec3f]
+		maEngineListenerSetVelocity: 0 as ffi.CFunc[(?*ma_engine, ma_uint32, F32, F32, F32) -> Unit]
+		maEngineListenerGetVelocity: 0 as ffi.CFunc[(?*ma_engine, ma_uint32) -> ma_vec3f]
+		maEngineListenerSetCone: 0 as ffi.CFunc[(?*ma_engine, ma_uint32, F32, F32, F32) -> Unit]
+		maEngineListenerGetCone: 0 as ffi.CFunc[(?*ma_engine, ma_uint32, ?*F32, ?*F32, ?*F32) -> Unit]
+		maEngineListenerSetWorldUp: 0 as ffi.CFunc[(?*ma_engine, ma_uint32, F32, F32, F32) -> Unit]
+		maEngineListenerGetWorldUp: 0 as ffi.CFunc[(?*ma_engine, ma_uint32) -> ma_vec3f]
+		maEngineListenerSetEnabled: 0 as ffi.CFunc[(?*ma_engine, ma_uint32, ma_bool32) -> Unit]
+		maEngineListenerIsEnabled: 0 as ffi.CFunc[(?*ma_engine, ma_uint32) -> ma_bool32]
+		maEnginePlaySound: 0 as ffi.CFunc[(?*ma_engine, ?*U8, ?*ma_sound_group) -> ma_result]
+		maSoundInitFromFile: 0 as ffi.CFunc[(?*ma_engine, ?*U8, ma_uint32, ?*ma_sound_group, ?*ma_fence, ?*ma_sound) -> ma_result]
+		maSoundInitCopy: 0 as ffi.CFunc[(?*ma_engine, ?*ma_sound, ma_uint32, ?*ma_sound_group, ?*ma_sound) -> ma_result]
+		maSoundUninit: 0 as ffi.CFunc[(?*ma_sound) -> Unit]
+		maSoundStart: 0 as ffi.CFunc[(?*ma_sound) -> ma_result]
+		maSoundStop: 0 as ffi.CFunc[(?*ma_sound) -> ma_result]
+		maSoundStopWithFadeInPcmFrames: 0 as ffi.CFunc[(?*ma_sound, ma_uint64) -> ma_result]
+		maSoundStopWithFadeInMilliseconds: 0 as ffi.CFunc[(?*ma_sound, ma_uint64) -> ma_result]
+		maSoundResetStopTimeAndFade: 0 as ffi.CFunc[(?*ma_sound) -> Unit]
+		maSoundSetVolume: 0 as ffi.CFunc[(?*ma_sound, F32) -> Unit]
+		maSoundGetVolume: 0 as ffi.CFunc[(?*ma_sound) -> F32]
+		maSoundSetPan: 0 as ffi.CFunc[(?*ma_sound, F32) -> Unit]
+		maSoundGetPan: 0 as ffi.CFunc[(?*ma_sound) -> F32]
+		maSoundSetPanMode: 0 as ffi.CFunc[(?*ma_sound, ma_pan_mode) -> Unit]
+		maSoundGetPanMode: 0 as ffi.CFunc[(?*ma_sound) -> ma_pan_mode]
+		maSoundSetPitch: 0 as ffi.CFunc[(?*ma_sound, F32) -> Unit]
+		maSoundGetPitch: 0 as ffi.CFunc[(?*ma_sound) -> F32]
+		maSoundSetLooping: 0 as ffi.CFunc[(?*ma_sound, ma_bool32) -> Unit]
+		maSoundIsLooping: 0 as ffi.CFunc[(?*ma_sound) -> ma_bool32]
+		maSoundIsPlaying: 0 as ffi.CFunc[(?*ma_sound) -> ma_bool32]
+		maSoundAtEnd: 0 as ffi.CFunc[(?*ma_sound) -> ma_bool32]
+		maSoundSeekToPcmFrame: 0 as ffi.CFunc[(?*ma_sound, ma_uint64) -> ma_result]
+		maSoundSeekToSecond: 0 as ffi.CFunc[(?*ma_sound, F32) -> ma_result]
+		maSoundGetCursorInPcmFrames: 0 as ffi.CFunc[(?*ma_sound, ?*ma_uint64) -> ma_result]
+		maSoundGetLengthInPcmFrames: 0 as ffi.CFunc[(?*ma_sound, ?*ma_uint64) -> ma_result]
+		maSoundGetCursorInSeconds: 0 as ffi.CFunc[(?*ma_sound, ?*F32) -> ma_result]
+		maSoundGetLengthInSeconds: 0 as ffi.CFunc[(?*ma_sound, ?*F32) -> ma_result]
+		maSoundSetFadeInPcmFrames: 0 as ffi.CFunc[(?*ma_sound, F32, F32, ma_uint64) -> Unit]
+		maSoundSetFadeInMilliseconds: 0 as ffi.CFunc[(?*ma_sound, F32, F32, ma_uint64) -> Unit]
+		maSoundSetSpatializationEnabled: 0 as ffi.CFunc[(?*ma_sound, ma_bool32) -> Unit]
+		maSoundIsSpatializationEnabled: 0 as ffi.CFunc[(?*ma_sound) -> ma_bool32]
+		maSoundSetPinnedListenerIndex: 0 as ffi.CFunc[(?*ma_sound, ma_uint32) -> Unit]
+		maSoundGetPinnedListenerIndex: 0 as ffi.CFunc[(?*ma_sound) -> ma_uint32]
+		maSoundGetListenerIndex: 0 as ffi.CFunc[(?*ma_sound) -> ma_uint32]
+		maSoundSetPosition: 0 as ffi.CFunc[(?*ma_sound, F32, F32, F32) -> Unit]
+		maSoundGetPosition: 0 as ffi.CFunc[(?*ma_sound) -> ma_vec3f]
+		maSoundSetDirection: 0 as ffi.CFunc[(?*ma_sound, F32, F32, F32) -> Unit]
+		maSoundGetDirection: 0 as ffi.CFunc[(?*ma_sound) -> ma_vec3f]
+		maSoundSetVelocity: 0 as ffi.CFunc[(?*ma_sound, F32, F32, F32) -> Unit]
+		maSoundGetVelocity: 0 as ffi.CFunc[(?*ma_sound) -> ma_vec3f]
+		maSoundSetAttenuationModel: 0 as ffi.CFunc[(?*ma_sound, ma_attenuation_model) -> Unit]
+		maSoundGetAttenuationModel: 0 as ffi.CFunc[(?*ma_sound) -> ma_attenuation_model]
+		maSoundSetPositioning: 0 as ffi.CFunc[(?*ma_sound, ma_positioning) -> Unit]
+		maSoundGetPositioning: 0 as ffi.CFunc[(?*ma_sound) -> ma_positioning]
+		maSoundSetRolloff: 0 as ffi.CFunc[(?*ma_sound, F32) -> Unit]
+		maSoundGetRolloff: 0 as ffi.CFunc[(?*ma_sound) -> F32]
+		maSoundSetMinGain: 0 as ffi.CFunc[(?*ma_sound, F32) -> Unit]
+		maSoundGetMinGain: 0 as ffi.CFunc[(?*ma_sound) -> F32]
+		maSoundSetMaxGain: 0 as ffi.CFunc[(?*ma_sound, F32) -> Unit]
+		maSoundGetMaxGain: 0 as ffi.CFunc[(?*ma_sound) -> F32]
+		maSoundSetMinDistance: 0 as ffi.CFunc[(?*ma_sound, F32) -> Unit]
+		maSoundGetMinDistance: 0 as ffi.CFunc[(?*ma_sound) -> F32]
+		maSoundSetMaxDistance: 0 as ffi.CFunc[(?*ma_sound, F32) -> Unit]
+		maSoundGetMaxDistance: 0 as ffi.CFunc[(?*ma_sound) -> F32]
+		maSoundSetCone: 0 as ffi.CFunc[(?*ma_sound, F32, F32, F32) -> Unit]
+		maSoundGetCone: 0 as ffi.CFunc[(?*ma_sound, ?*F32, ?*F32, ?*F32) -> Unit]
+		maSoundSetDopplerFactor: 0 as ffi.CFunc[(?*ma_sound, F32) -> Unit]
+		maSoundGetDopplerFactor: 0 as ffi.CFunc[(?*ma_sound) -> F32]
+		maSoundSetDirectionalAttenuationFactor: 0 as ffi.CFunc[(?*ma_sound, F32) -> Unit]
+		maSoundGetDirectionalAttenuationFactor: 0 as ffi.CFunc[(?*ma_sound) -> F32]
+		maSoundSetEndCallback: 0 as ffi.CFunc[(?*ma_sound, ma_sound_end_proc, ?*ffi.CVoid) -> ma_result]
+		maDeviceConfigInit: 0 as ffi.CFunc[(ma_device_type) -> ma_device_config]
+		maDeviceInit: 0 as ffi.CFunc[(?*ma_context, ?*ma_device_config, ?*ma_device) -> ma_result]
+		maDeviceUninit: 0 as ffi.CFunc[(?*ma_device) -> Unit]
+		maDeviceStart: 0 as ffi.CFunc[(?*ma_device) -> ma_result]
+		maDeviceStop: 0 as ffi.CFunc[(?*ma_device) -> ma_result]
+		maDeviceIsStarted: 0 as ffi.CFunc[(?*ma_device) -> ma_bool32]
+		maDeviceGetState: 0 as ffi.CFunc[(?*ma_device) -> ma_device_state]
+		maDeviceSetMasterVolume: 0 as ffi.CFunc[(?*ma_device, F32) -> ma_result]
+		maDeviceGetMasterVolume: 0 as ffi.CFunc[(?*ma_device, ?*F32) -> ma_result]
+		maDeviceSetMasterVolumeDb: 0 as ffi.CFunc[(?*ma_device, F32) -> ma_result]
+		maDeviceGetMasterVolumeDb: 0 as ffi.CFunc[(?*ma_device, ?*F32) -> ma_result]
+		maDeviceGetName: 0 as ffi.CFunc[(?*ma_device, ma_device_type, ?*U8, USize, ?*USize) -> ma_result]
+	}
+}
+
+@Test
+fun TestOfflineSyntheticClosedEngineGuards(t: ^testing.Test) {
+	// Offline regression: construct same-package synthetic EngineState/SoundState
+	// with a zeroed Api table. Must run in CI even when libminiaudio is absent
+	// (no IsAvailable() check) and must never call a native C function.
+	let api = SyntheticZeroApi()
+
+	let closedEngineState = box EngineState{ api: api; ptr: .None; closed: true }
+	let engine = Engine{ state: closedEngineState }
+	t.Assert(engine.IsClosed())
+	match engine.RawPtr() {
+		.None => {}
+		.Some(_) => t.Fail("engine.RawPtr() must be None when closed")
+	}
+	match engine.RequirePtr() {
+		.Ok(_) => t.Fail("engine.RequirePtr() must reject closed engine")
+		.Err(e) => {
+			t.Assert(e.IsHandleClosed())
+			t.Equal(e.code, ERR_HANDLE_CLOSED)
+			t.Assert(e.message.Contains("engine is already closed"))
+		}
+	}
+	match engine.Start() {
+		.Ok(_) => t.Fail("engine.Start() must reject closed engine")
+		.Err(e) => t.Assert(e.IsHandleClosed())
+	}
+	match engine.Volume() {
+		.Ok(_) => t.Fail("engine.Volume() must reject closed engine")
+		.Err(e) => t.Assert(e.IsHandleClosed())
+	}
+
+	// Sound backed by the closed EngineState with a real zeroed heap buffer so
+	// Close exercises the .Some(ptr) engine-closed guard and frees only its own
+	// allocation instead of calling ma_sound_uninit.
+	let soundStorage = match AllocZeroed(SOUND_STORAGE_BYTES) {
+		.Ok(p) => p
+		.Err(e) => {
+			t.Fail("AllocZeroed(SOUND_STORAGE_BYTES) failed: " + e.ToString())
+			return
+		}
+	}
+	let soundState = box SoundState{
+		api: api
+		engineState: closedEngineState
+		ptr: .Some(soundStorage as *ma_sound)
+		closed: false
+	}
+	let sound = Sound{ state: soundState }
+	t.Assert(!sound.IsClosed())
+	match sound.RequirePtr() {
+		.Ok(_) => t.Fail("sound.RequirePtr() must reject closed engine")
+		.Err(e) => {
+			t.Assert(e.IsHandleClosed())
+			t.Equal(e.code, ERR_HANDLE_CLOSED)
+			t.Assert(e.message.Contains("engine is already closed"))
+		}
+	}
+	match sound.RawPtr() {
+		.None => {}
+		.Some(_) => t.Fail("sound.RawPtr() must be None after engine close")
+	}
+	match sound.Clone(MA_SOUND_FLAG_DECODE as U32) {
+		.Ok(_) => t.Fail("sound.Clone() must reject closed engine")
+		.Err(e) => {
+			t.Assert(e.IsHandleClosed())
+			t.Equal(e.code, ERR_HANDLE_CLOSED)
+			t.Assert(e.message.Contains("engine is already closed"))
+		}
+	}
+	match sound.Start() {
+		.Ok(_) => t.Fail("sound.Start() must reject closed engine")
+		.Err(e) => t.Assert(e.IsHandleClosed())
+	}
+	match sound.SetVolume(0.5) {
+		.Ok(_) => t.Fail("sound.SetVolume() must reject closed engine")
+		.Err(e) => t.Assert(e.IsHandleClosed())
+	}
+
+	// Close skips ma_sound_uninit (engineState.closed is true), frees the
+	// synthetic buffer once, clears ptr, and is idempotent.
+	sound.Close()
+	t.Assert(sound.IsClosed())
+	match sound.state.ptr {
+		.None => {}
+		.Some(_) => t.Fail("sound.state.ptr must be cleared after Close")
+	}
+	sound.Close()
+	t.Assert(sound.IsClosed())
+	match sound.RawPtr() {
+		.None => {}
+		.Some(_) => t.Fail("sound.RawPtr() must stay None after Close")
+	}
+	match sound.Start() {
+		.Ok(_) => t.Fail("sound.Start() must reject closed sound")
+		.Err(e) => t.Assert(e.IsHandleClosed())
+	}
+	match sound.Clone(0) {
+		.Ok(_) => t.Fail("sound.Clone() must reject closed sound")
+		.Err(e) => t.Assert(e.IsHandleClosed())
+	}
+	t.Assert(closedEngineState.closed)
+	engine.Close()
+	t.Assert(engine.IsClosed())
+}
+
+@Test
+fun TestOpaqueStorageBoundsAndAbiNotes(t: ^testing.Test) {
+	// Documented C struct sizes for bundled upstream miniaudio 0.11.26.
+	t.Equal(EXPECTED_MA_ENGINE_BYTES, 1360)
+	t.Equal(EXPECTED_MA_SOUND_BYTES, 1024)
+	t.Equal(EXPECTED_MA_DEVICE_BYTES, 3944)
+	t.Assert(ENGINE_STORAGE_BYTES >= EXPECTED_MA_ENGINE_BYTES)
+	t.Assert(SOUND_STORAGE_BYTES >= EXPECTED_MA_SOUND_BYTES)
+	t.Assert(DEVICE_STORAGE_BYTES >= EXPECTED_MA_DEVICE_BYTES)
+
+	t.Assert(OpaqueStorageVersionSupported(0, 11))
+	t.Assert(!OpaqueStorageVersionSupported(0, 12))
+	t.Assert(!OpaqueStorageVersionSupported(1, 0))
+}
+
+@When(BuildTarget.OS == .Windows)
+fun HostSystemLibraryPath() -> String {
+	"kernel32.dll"
+}
+
+@When(BuildTarget.OS == .MacOS)
+fun HostSystemLibraryPath() -> String {
+	"/usr/lib/libSystem.B.dylib"
+}
+
+@When(BuildTarget.OS != .Windows && BuildTarget.OS != .MacOS)
+fun HostSystemLibraryPath() -> String {
+	"libc.so.6"
+}
+
+@Test
+fun TestLoaderContinuesPastSymbolMiss(t: ^testing.Test) {
+	let bad = HostSystemLibraryPath()
+	match LoadApi(bad) {
+		.Ok(api) => t.Fail("explicit path must not fall back to another library: " + api.LibraryPath())
+		.Err(err) => {
+			t.Assert(err.code == ERR_SYMBOL_NOT_FOUND || err.code == ERR_LIBRARY_NOT_FOUND)
+			t.Assert(err.message.Contains(bad))
+		}
+	}
+}
+
+@Test
+fun TestConcurrentDefaultLoader(t: ^testing.Test) {
+	let tasks: List[Task[I64]] = []
+	var i: I64 = 0
+	for i < 8 {
+		tasks.Push(spawn {
+			match LoadApi("") {
+				.Ok(api) => api.Handle() as USize as I64
+				.Err(_) => 0
+			}
+		})
+		i += 1
+	}
+	var first: I64 = -1
+	for tk in tasks {
+		let h = tk.Join()
+		if first == -1 {
+			first = h
+		} else {
+			t.Equal(h, first)
+		}
+	}
+}
+
+@Test
+fun TestAllocZeroedNullAndBoundsHandling(t: ^testing.Test) {
+	match AllocZeroed(0) {
+		.Ok(p) => {
+			if p as USize != 0 {
+				unsafe alloc.Free(p)
+			}
+			t.Fail("expected zero-size allocation to fail")
+		}
+		.Err(e) => t.Equal(e.code, ERR_INVALID_ARGUMENT)
+	}
+	match AllocZeroed(-8) {
+		.Ok(p) => {
+			if p as USize != 0 {
+				unsafe alloc.Free(p)
+			}
+			t.Fail("expected negative allocation to fail")
+		}
+		.Err(e) => t.Equal(e.code, ERR_INVALID_ARGUMENT)
+	}
+	match AllocZeroed(64) {
+		.Ok(p) => {
+			t.Assert(p as USize != 0)
+			let bytes = p as *U8
+			unsafe {
+				var i: I64 = 0
+				for i < 64 {
+					t.Equal(bytes[i] as I64, 0)
+					i += 1
+				}
+				alloc.Free(p)
+			}
+		}
+		.Err(e) => t.Fail("64-byte allocation failed: " + e.ToString())
+	}
+}
+
+@Test
+fun TestAdversarialInteriorNulPathAndConfigBounds(t: ^testing.Test) {
+	// Interior NUL cannot be represented as a C string: the loader must reject it cleanly.
+	match LoadApi("bad\0path") {
+		.Ok(_) => t.Fail("expected interior NUL library path to fail")
+		.Err(e) => t.Equal(e.code, ERR_LIBRARY_NOT_FOUND)
+	}
+	match LoadLibraryFrom("bad\0path") {
+		.Ok(_) => t.Fail("expected interior NUL LoadLibraryFrom path to fail")
+		.Err(e) => t.Equal(e.code, ERR_LIBRARY_NOT_FOUND)
+	}
+	// Candidate lists contain neither empty strings nor duplicates.
+	let list = ResolveLibraryCandidates("", "", "linux")
+	t.Assert(list.Len() >= 2)
+	var i: I64 = 0
+	for i < list.Len() {
+		t.Assert(list[i].Len() > 0)
+		var j: I64 = i + 1
+		for j < list.Len() {
+			t.Assert(list[i] != list[j])
+			j += 1
+		}
+		i += 1
+	}
+	// Out-of-range configuration fields are rejected before any FFI call.
+	var badListeners = EngineConfig.Default()
+	badListeners.listenerCount = MA_ENGINE_MAX_LISTENERS as U32 + 1
+	match badListeners.Validate() {
+		.Ok(_) => t.Fail("expected error for listenerCount above maximum")
+		.Err(e) => t.Equal(e.code, ERR_INVALID_ARGUMENT)
+	}
+	var badChannels = EngineConfig.Default()
+	badChannels.channels = MA_MAX_CHANNELS as U32 + 1
+	match badChannels.Validate() {
+		.Ok(_) => t.Fail("expected error for channels above MA_MAX_CHANNELS")
+		.Err(e) => t.Equal(e.code, ERR_INVALID_ARGUMENT)
+	}
+	// Zero-byte allocation stays rejected without touching the native library.
+	match AllocZeroed(0) {
+		.Ok(_) => t.Fail("expected zero-byte allocation to fail")
+		.Err(e) => t.Equal(e.code, ERR_INVALID_ARGUMENT)
+	}
+}
+
+@Test
+fun TestLoadLibraryFromEmptyPathUsesFreshHandle(t: ^testing.Test) {
+	if !IsAvailable() { return }
+	let before = LoadedLibraryPath()
+	match LoadLibraryFrom("") {
+		.Ok(_) => {}
+		.Err(e) => {
+			t.Fail("LoadLibraryFrom empty failed: " + e.ToString())
+			return
+		}
+	}
+	t.Assert(LoadedLibraryPath().Len() > 0)
+	t.Equal(LoadedLibraryPath(), before)
+	// Cached API must remain usable after replacing the default handle.
+	match LoadApi("") {
+		.Ok(api) => t.Assert(api.LibraryPath().Len() > 0)
+		.Err(e) => t.Fail("LoadApi after LoadLibraryFrom failed: " + e.ToString())
+	}
+}
+
+@Test
+fun TestMissingExplicitPathPreservesLoadedState(t: ^testing.Test) {
+	if !IsAvailable() { return }
+	let beforePath = LoadedLibraryPath()
+	let beforeHandle = match LoadApi("") {
+		.Ok(api) => api.Handle() as USize as I64
+		.Err(e) => {
+			t.Fail("initial LoadApi failed: " + e.ToString())
+			return
+		}
+	}
+	let missing = "/definitely/nonexistent/miniaudio_missing_lib.so"
+	match LoadLibraryFrom(missing) {
+		.Ok(_) => {
+			t.Fail("expected missing explicit path to fail")
+			return
+		}
+		.Err(e) => t.Equal(e.code, ERR_LIBRARY_NOT_FOUND)
+	}
+	t.Equal(LoadedLibraryPath(), beforePath)
+	match LoadApi("") {
+		.Ok(api) => t.Equal(api.Handle() as USize as I64, beforeHandle)
+		.Err(e) => t.Fail("cached API lost after failed LoadLibraryFrom: " + e.ToString())
+	}
+	match LoadApi(missing) {
+		.Ok(_) => t.Fail("expected LoadApi missing explicit path to fail")
+		.Err(e) => t.Equal(e.code, ERR_LIBRARY_NOT_FOUND)
+	}
+	t.Equal(LoadedLibraryPath(), beforePath)
+	match LoadApi("") {
+		.Ok(api) => t.Equal(api.Handle() as USize as I64, beforeHandle)
+		.Err(e) => t.Fail("cached API lost after failed LoadApi: " + e.ToString())
+	}
+	// A real shared library missing miniaudio symbols must close the fresh handle and preserve state.
+	match LoadLibraryFrom(HostSystemLibraryPath()) {
+		.Ok(_) => t.Fail("expected symbol-miss library to fail")
+		.Err(e) => t.Assert(e.code == ERR_SYMBOL_NOT_FOUND || e.code == ERR_LIBRARY_NOT_FOUND)
+	}
+	t.Equal(LoadedLibraryPath(), beforePath)
+	match LoadApi("") {
+		.Ok(api) => t.Equal(api.Handle() as USize as I64, beforeHandle)
+		.Err(e) => t.Fail("cached API lost after symbol-miss load: " + e.ToString())
+	}
+}
+
+fun LoaderMixedWorker(lane: I64, available: Bool, missing: String, iters: I64) -> I64 {
+	var ok: I64 = 1
+	var j: I64 = 0
+	for j < iters {
+		if lane == 0 {
+			match LoadLibraryFrom(missing) {
+				.Ok(_) => {
+					ok = 0
+				}
+				.Err(_) => {}
+			}
+		} else if lane == 1 {
+			match LoadApi("") {
+				.Ok(api) => {
+					if api.LibraryPath().Len() == 0 {
+						ok = 0
+					}
+				}
+				.Err(_) => {
+					if available {
+						ok = 0
+					}
+				}
+			}
+		} else if lane == 2 {
+			if available {
+				if !IsAvailable() {
+					ok = 0
+				}
+				if LoadedLibraryPath().Len() == 0 {
+					ok = 0
+				}
+			} else if LoadedLibraryPath() != "" {
+				ok = 0
+			}
+		} else {
+			match LoadApi(missing) {
+				.Ok(_) => {
+					ok = 0
+				}
+				.Err(_) => {}
+			}
+		}
+		j += 1
+	}
+	ok
+}
+
+@Test
+fun TestConcurrentLoaderMixedCalls(t: ^testing.Test) {
+	let available = IsAvailable()
+	let missing = "/definitely/nonexistent/miniaudio_concurrent_missing.so"
+	let tasks: List[Task[I64]] = []
+	var i: I64 = 0
+	for i < 8 {
+		let id = i
+		tasks.Push(spawn { LoaderMixedWorker(id % 4, available, missing, 16) })
+		i += 1
+	}
+	for tk in tasks {
+		t.Equal(tk.Join(), 1)
+	}
+	if available {
+		t.Assert(IsAvailable())
+		t.Assert(LoadedLibraryPath().Len() > 0)
+	} else {
+		t.Equal(LoadedLibraryPath(), "")
+	}
 }
