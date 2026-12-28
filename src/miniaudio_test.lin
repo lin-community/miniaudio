@@ -2,7 +2,7 @@
 
 import core.atomic
 import core.ffi
-import std.alloc
+import core.alloc
 import std.fs
 import std.os
 import std.testing
@@ -149,7 +149,7 @@ fun TestConfigValidationAndNoGcCallbacks(t: ^testing.Test) {
 		.Err(e) => t.Equal(e.code, ERR_INVALID_ARGUMENT)
 	}
 
-	var badNoDev = EngineConfig.Headless(0, 48000)
+	let badNoDev = EngineConfig.Headless(0, 48000)
 	match badNoDev.Validate() {
 		.Ok(_) => t.Fail("expected error for noDevice with 0 channels")
 		.Err(e) => t.Equal(e.code, ERR_INVALID_ARGUMENT)
@@ -181,7 +181,7 @@ fun TestConfigValidationAndNoGcCallbacks(t: ^testing.Test) {
 		.Err(e) => t.Equal(e.code, ERR_INVALID_ARGUMENT)
 	}
 
-	var badDevFmt = DeviceConfig.Playback(ma_format_count, 2, 48000)
+	let badDevFmt = DeviceConfig.Playback(ma_format_count, 2, 48000)
 	match badDevFmt.Validate() {
 		.Ok(_) => t.Fail("expected error for invalid format")
 		.Err(e) => t.Equal(e.code, ERR_INVALID_ARGUMENT)
@@ -212,9 +212,9 @@ fun TestReprCStructAbiLayouts(t: ^testing.Test) {
 
 @Test
 fun TestLibraryPathResolution(t: ^testing.Test) {
-	let win = ResolveLibraryCandidates("C:\\custom\\miniaudio.dll", "env_ma.dll", "windows")
+	let win = ResolveLibraryCandidates(#"C:\custom\miniaudio.dll"#, "env_ma.dll", "windows")
 	t.Assert(win.Len() >= 3)
-	t.Equal(win[0], "C:\\custom\\miniaudio.dll")
+	t.Equal(win[0], #"C:\custom\miniaudio.dll"#)
 	t.Equal(win[1], "env_ma.dll")
 
 	let linux = ResolveLibraryCandidates("", "", "linux")
@@ -246,13 +246,17 @@ fun TestLibraryPathResolution(t: ^testing.Test) {
 // --- End-to-End Native Tests (auto-run when miniaudio shared library is available) ---
 
 fun AbsF32(v: F32) -> F32 {
-	if v < 0.0 { return -v }
+	if v < 0.0 {
+		return -v
+	}
 	v
 }
 
 @Test
 fun TestNativeVersionAndUtilities(t: ^testing.Test) {
-	if !IsAvailable() { return }
+	if !IsAvailable() {
+		return
+	}
 
 	match VersionNumber() {
 		.Ok(v) => t.Assert(v.AtLeast(0, 11, 0))
@@ -282,7 +286,9 @@ fun TestNativeVersionAndUtilities(t: ^testing.Test) {
 
 @Test
 fun TestHeadlessEngineLifecycleAndSpatialization(t: ^testing.Test) {
-	if !IsAvailable() { return }
+	if !IsAvailable() {
+		return
+	}
 
 	let cfg = EngineConfig.Headless(2, 48000)
 	let engine = match Engine.Init(cfg) {
@@ -384,14 +390,14 @@ fun TestHeadlessEngineLifecycleAndSpatialization(t: ^testing.Test) {
 
 fun PushU16LE(buf: List[U8], v: U32) {
 	buf.Push((v & 0xFF) as U8)
-	buf.Push((v >> 8 & 0xFF) as U8)
+	buf.Push(((v >> 8) & 0xFF) as U8)
 }
 
 fun PushU32LE(buf: List[U8], v: U32) {
 	buf.Push((v & 0xFF) as U8)
-	buf.Push((v >> 8 & 0xFF) as U8)
-	buf.Push((v >> 16 & 0xFF) as U8)
-	buf.Push((v >> 24 & 0xFF) as U8)
+	buf.Push(((v >> 8) & 0xFF) as U8)
+	buf.Push(((v >> 16) & 0xFF) as U8)
+	buf.Push(((v >> 24) & 0xFF) as U8)
 }
 
 fun BuildTinyWavBytes(frameCount: U32) -> List[U8] {
@@ -433,7 +439,9 @@ fun BuildTinyWavBytes(frameCount: U32) -> List[U8] {
 
 @Test
 fun TestNativeSoundAndNoGcProcessCallback(t: ^testing.Test) {
-	if !IsAvailable() { return }
+	if !IsAvailable() {
+		return
+	}
 
 	// Verify @NoGC onProcess callback actually fires from miniaudio's native mixing engine.
 	unsafe {
@@ -602,7 +610,9 @@ fun IsHandleClosedResult[T](res: T ! MiniaudioError) -> Bool {
 
 @Test
 fun TestSoundOperationsRejectedAfterEngineClose(t: ^testing.Test) {
-	if !IsAvailable() { return }
+	if !IsAvailable() {
+		return
+	}
 
 	let cfg = EngineConfig.Headless(2, 48000)
 	let engine = match Engine.Init(cfg) {
@@ -1115,7 +1125,9 @@ fun TestAdversarialInteriorNulPathAndConfigBounds(t: ^testing.Test) {
 
 @Test
 fun TestLoadLibraryFromEmptyPathUsesFreshHandle(t: ^testing.Test) {
-	if !IsAvailable() { return }
+	if !IsAvailable() {
+		return
+	}
 	let before = LoadedLibraryPath()
 	match LoadLibraryFrom("") {
 		.Ok(_) => {}
@@ -1135,7 +1147,9 @@ fun TestLoadLibraryFromEmptyPathUsesFreshHandle(t: ^testing.Test) {
 
 @Test
 fun TestMissingExplicitPathPreservesLoadedState(t: ^testing.Test) {
-	if !IsAvailable() { return }
+	if !IsAvailable() {
+		return
+	}
 	let beforePath = LoadedLibraryPath()
 	let beforeHandle = match LoadApi("") {
 		.Ok(api) => api.Handle() as USize as I64

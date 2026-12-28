@@ -6,7 +6,7 @@
 //! avoid GC allocations, locks, blocking I/O, or heap-allocating `String`/`List` operations.
 
 import core.ffi
-import std.alloc
+import core.alloc
 import std.ffi as sffi
 
 // --- Error Codes & Structured Error ---
@@ -54,50 +54,110 @@ def MiniaudioError {
 
 /// Returns a human-readable identifier for a wrapper error code.
 pub fun ErrorCodeName(code: I32) -> String {
-	if code == ERR_LIBRARY_NOT_FOUND { return "ERR_LIBRARY_NOT_FOUND" }
-	if code == ERR_SYMBOL_NOT_FOUND { return "ERR_SYMBOL_NOT_FOUND" }
-	if code == ERR_HANDLE_CLOSED { return "ERR_HANDLE_CLOSED" }
-	if code == ERR_INVALID_ARGUMENT { return "ERR_INVALID_ARGUMENT" }
-	if code == ERR_ALLOCATION_FAILED { return "ERR_ALLOCATION_FAILED" }
-	if code == ERR_MINIAUDIO_FAILURE { return "ERR_MINIAUDIO_FAILURE" }
+	if code == ERR_LIBRARY_NOT_FOUND {
+		return "ERR_LIBRARY_NOT_FOUND"
+	}
+	if code == ERR_SYMBOL_NOT_FOUND {
+		return "ERR_SYMBOL_NOT_FOUND"
+	}
+	if code == ERR_HANDLE_CLOSED {
+		return "ERR_HANDLE_CLOSED"
+	}
+	if code == ERR_INVALID_ARGUMENT {
+		return "ERR_INVALID_ARGUMENT"
+	}
+	if code == ERR_ALLOCATION_FAILED {
+		return "ERR_ALLOCATION_FAILED"
+	}
+	if code == ERR_MINIAUDIO_FAILURE {
+		return "ERR_MINIAUDIO_FAILURE"
+	}
 	"ERR_UNKNOWN"
 }
 
 /// Returns a human-readable identifier for common `ma_result` codes (offline, no library required).
 pub fun ResultName(result: ma_result) -> String {
-	if result == MA_SUCCESS { return "MA_SUCCESS" }
-	if result == MA_ERROR { return "MA_ERROR" }
-	if result == MA_INVALID_ARGS { return "MA_INVALID_ARGS" }
-	if result == MA_INVALID_OPERATION { return "MA_INVALID_OPERATION" }
-	if result == MA_OUT_OF_MEMORY { return "MA_OUT_OF_MEMORY" }
-	if result == MA_OUT_OF_RANGE { return "MA_OUT_OF_RANGE" }
-	if result == MA_ACCESS_DENIED { return "MA_ACCESS_DENIED" }
-	if result == MA_DOES_NOT_EXIST { return "MA_DOES_NOT_EXIST" }
-	if result == MA_INVALID_FILE { return "MA_INVALID_FILE" }
-	if result == MA_AT_END { return "MA_AT_END" }
-	if result == MA_BUSY { return "MA_BUSY" }
-	if result == MA_IO_ERROR { return "MA_IO_ERROR" }
-	if result == MA_UNAVAILABLE { return "MA_UNAVAILABLE" }
-	if result == MA_NOT_IMPLEMENTED { return "MA_NOT_IMPLEMENTED" }
-	if result == MA_INVALID_DATA { return "MA_INVALID_DATA" }
-	if result == MA_FORMAT_NOT_SUPPORTED { return "MA_FORMAT_NOT_SUPPORTED" }
+	if result == MA_SUCCESS {
+		return "MA_SUCCESS"
+	}
+	if result == MA_ERROR {
+		return "MA_ERROR"
+	}
+	if result == MA_INVALID_ARGS {
+		return "MA_INVALID_ARGS"
+	}
+	if result == MA_INVALID_OPERATION {
+		return "MA_INVALID_OPERATION"
+	}
+	if result == MA_OUT_OF_MEMORY {
+		return "MA_OUT_OF_MEMORY"
+	}
+	if result == MA_OUT_OF_RANGE {
+		return "MA_OUT_OF_RANGE"
+	}
+	if result == MA_ACCESS_DENIED {
+		return "MA_ACCESS_DENIED"
+	}
+	if result == MA_DOES_NOT_EXIST {
+		return "MA_DOES_NOT_EXIST"
+	}
+	if result == MA_INVALID_FILE {
+		return "MA_INVALID_FILE"
+	}
+	if result == MA_AT_END {
+		return "MA_AT_END"
+	}
+	if result == MA_BUSY {
+		return "MA_BUSY"
+	}
+	if result == MA_IO_ERROR {
+		return "MA_IO_ERROR"
+	}
+	if result == MA_UNAVAILABLE {
+		return "MA_UNAVAILABLE"
+	}
+	if result == MA_NOT_IMPLEMENTED {
+		return "MA_NOT_IMPLEMENTED"
+	}
+	if result == MA_INVALID_DATA {
+		return "MA_INVALID_DATA"
+	}
+	if result == MA_FORMAT_NOT_SUPPORTED {
+		return "MA_FORMAT_NOT_SUPPORTED"
+	}
 	if result == MA_DEVICE_TYPE_NOT_SUPPORTED {
 		return "MA_DEVICE_TYPE_NOT_SUPPORTED"
 	}
 	if result == MA_SHARE_MODE_NOT_SUPPORTED {
 		return "MA_SHARE_MODE_NOT_SUPPORTED"
 	}
-	if result == MA_NO_BACKEND { return "MA_NO_BACKEND" }
-	if result == MA_NO_DEVICE { return "MA_NO_DEVICE" }
-	if result == MA_API_NOT_FOUND { return "MA_API_NOT_FOUND" }
-	if result == MA_INVALID_DEVICE_CONFIG { return "MA_INVALID_DEVICE_CONFIG" }
-	if result == MA_DEVICE_NOT_INITIALIZED { return "MA_DEVICE_NOT_INITIALIZED" }
+	if result == MA_NO_BACKEND {
+		return "MA_NO_BACKEND"
+	}
+	if result == MA_NO_DEVICE {
+		return "MA_NO_DEVICE"
+	}
+	if result == MA_API_NOT_FOUND {
+		return "MA_API_NOT_FOUND"
+	}
+	if result == MA_INVALID_DEVICE_CONFIG {
+		return "MA_INVALID_DEVICE_CONFIG"
+	}
+	if result == MA_DEVICE_NOT_INITIALIZED {
+		return "MA_DEVICE_NOT_INITIALIZED"
+	}
 	if result == MA_DEVICE_ALREADY_INITIALIZED {
 		return "MA_DEVICE_ALREADY_INITIALIZED"
 	}
-	if result == MA_DEVICE_NOT_STARTED { return "MA_DEVICE_NOT_STARTED" }
-	if result == MA_DEVICE_NOT_STOPPED { return "MA_DEVICE_NOT_STOPPED" }
-	if result == MA_FAILED_TO_INIT_BACKEND { return "MA_FAILED_TO_INIT_BACKEND" }
+	if result == MA_DEVICE_NOT_STARTED {
+		return "MA_DEVICE_NOT_STARTED"
+	}
+	if result == MA_DEVICE_NOT_STOPPED {
+		return "MA_DEVICE_NOT_STOPPED"
+	}
+	if result == MA_FAILED_TO_INIT_BACKEND {
+		return "MA_FAILED_TO_INIT_BACKEND"
+	}
 	if result == MA_FAILED_TO_OPEN_BACKEND_DEVICE {
 		return "MA_FAILED_TO_OPEN_BACKEND_DEVICE"
 	}
@@ -147,8 +207,12 @@ def Version {
 	}
 
 	pub fun AtLeast(self, major: U32, minor: U32, revision: U32) -> Bool {
-		if self.major != major { return self.major > major }
-		if self.minor != minor { return self.minor > minor }
+		if self.major != major {
+			return self.major > major
+		}
+		if self.minor != minor {
+			return self.minor > minor
+		}
 		self.revision >= revision
 	}
 
@@ -201,11 +265,21 @@ def Cone {
 
 /// Returns the sample size in bytes for a `ma_format` (pure Lin, no native library required).
 pub fun BytesPerSample(format: ma_format) -> U32 {
-	if format == ma_format_u8 { return 1 }
-	if format == ma_format_s16 { return 2 }
-	if format == ma_format_s24 { return 3 }
-	if format == ma_format_s32 { return 4 }
-	if format == ma_format_f32 { return 4 }
+	if format == ma_format_u8 {
+		return 1
+	}
+	if format == ma_format_s16 {
+		return 2
+	}
+	if format == ma_format_s24 {
+		return 3
+	}
+	if format == ma_format_s32 {
+		return 4
+	}
+	if format == ma_format_f32 {
+		return 4
+	}
 	0
 }
 
@@ -238,20 +312,40 @@ pub fun OpaqueStorageVersionSupported(major: U32, minor: U32) -> Bool {
 }
 
 fun DigitStr(d: U32) -> String {
-	if d == 0 { return "0" }
-	if d == 1 { return "1" }
-	if d == 2 { return "2" }
-	if d == 3 { return "3" }
-	if d == 4 { return "4" }
-	if d == 5 { return "5" }
-	if d == 6 { return "6" }
-	if d == 7 { return "7" }
-	if d == 8 { return "8" }
+	if d == 0 {
+		return "0"
+	}
+	if d == 1 {
+		return "1"
+	}
+	if d == 2 {
+		return "2"
+	}
+	if d == 3 {
+		return "3"
+	}
+	if d == 4 {
+		return "4"
+	}
+	if d == 5 {
+		return "5"
+	}
+	if d == 6 {
+		return "6"
+	}
+	if d == 7 {
+		return "7"
+	}
+	if d == 8 {
+		return "8"
+	}
 	"9"
 }
 
 fun U32ToString(v: U32) -> String {
-	if v == 0 { return "0" }
+	if v == 0 {
+		return "0"
+	}
 	var out = ""
 	var n = v
 	for n > 0 {
@@ -268,7 +362,7 @@ fun LoadMiniaudioApi(libPath: String) -> ^Api ! MiniaudioError {
 	}
 }
 
-/// Allocates zero-initialized unmanaged storage (`std.alloc.TryAlloc` zeroes) and checks for OOM.
+/// Allocates zero-initialized unmanaged storage (`core.alloc.TryAlloc` zeroes) and checks for OOM.
 fun AllocZeroed(byteCount: I64) -> *ffi.CVoid ! MiniaudioError {
 	if byteCount <= 0 {
 		return .Err(MiniaudioError.New(ERR_INVALID_ARGUMENT, "allocation size must be greater than zero"))
@@ -288,13 +382,20 @@ fun CheckOpaqueAbiVersion(api: ^Api, op: String) -> Unit ! MiniaudioError {
 	// SAFETY: stack local remains alive and exclusively referenced for the duration of this synchronous FFI call.
 	api.ma_version(.Some(unsafe &major), .Some(unsafe &minor), .Some(unsafe &revision))
 	if !OpaqueStorageVersionSupported(major, minor) {
-		return .Err(MiniaudioError.New(ERR_INVALID_ARGUMENT, op + ": unsupported miniaudio ABI " + U32ToString(major) + "." + U32ToString(minor) + "." + U32ToString(revision) + " (opaque storage bounded for 0.11.x)"))
+		return .Err(MiniaudioError.New(
+			ERR_INVALID_ARGUMENT,
+			op + ": unsupported miniaudio ABI " + U32ToString(major) + "." +
+				U32ToString(minor) + "." + U32ToString(revision) +
+				" (opaque storage bounded for 0.11.x)",
+		))
 	}
 	.Ok(.())
 }
 
 fun CheckResult(api: ^Api, res: ma_result, op: String) -> Unit ! MiniaudioError {
-	if res == MA_SUCCESS { return .Ok(.()) }
+	if res == MA_SUCCESS {
+		return .Ok(.())
+	}
 	let desc = match api.ma_result_description(res) {
 		// SAFETY: pointer is a non-null NUL-terminated C string returned by the native library for this scope.
 		.Some(p) => unsafe sffi.StringFromC(p)
@@ -459,8 +560,16 @@ def Engine {
 		rawCfg.sampleRate = config.sampleRate
 		rawCfg.periodSizeInFrames = config.periodSizeInFrames
 		rawCfg.periodSizeInMilliseconds = config.periodSizeInMilliseconds
-		rawCfg.noAutoStart = if config.noAutoStart { MA_TRUE as U32 } else { MA_FALSE as U32 }
-		rawCfg.noDevice = if config.noDevice { MA_TRUE as U32 } else { MA_FALSE as U32 }
+		rawCfg.noAutoStart = if config.noAutoStart {
+			MA_TRUE as U32
+		} else {
+			MA_FALSE as U32
+		}
+		rawCfg.noDevice = if config.noDevice {
+			MA_TRUE as U32
+		} else {
+			MA_FALSE as U32
+		}
 		rawCfg.dataCallback = config.dataCallback
 		rawCfg.onProcess = config.onProcess
 		rawCfg.pProcessUserData = config.processUserData
@@ -493,7 +602,9 @@ def Engine {
 	/// Uninitializes and frees the engine. Idempotent and safe to call multiple times.
 
 	pub fun Close(self) {
-		if self.state.closed { return }
+		if self.state.closed {
+			return
+		}
 		// Mark closed before uninitializing the engine so extant Sounds observe
 		// the closed state and never dereference the engine while it is torn down
 		// or after its native storage has been freed.
@@ -514,7 +625,9 @@ def Engine {
 	}
 
 	pub fun RawPtr(self) -> ?*ma_engine {
-		if self.state.closed { return .None }
+		if self.state.closed {
+			return .None
+		}
 		self.state.ptr
 	}
 
@@ -550,12 +663,20 @@ def Engine {
 
 	pub fun SetTimeInPcmFrames(self, frames: U64) -> Unit ! MiniaudioError {
 		let p = try self.RequirePtr()
-		CheckResult(self.state.api, self.state.api.ma_engine_set_time_in_pcm_frames(.Some(p), frames), "ma_engine_set_time_in_pcm_frames")
+		CheckResult(
+			self.state.api,
+			self.state.api.ma_engine_set_time_in_pcm_frames(.Some(p), frames),
+			"ma_engine_set_time_in_pcm_frames",
+		)
 	}
 
 	pub fun SetTimeInMilliseconds(self, ms: U64) -> Unit ! MiniaudioError {
 		let p = try self.RequirePtr()
-		CheckResult(self.state.api, self.state.api.ma_engine_set_time_in_milliseconds(.Some(p), ms), "ma_engine_set_time_in_milliseconds")
+		CheckResult(
+			self.state.api,
+			self.state.api.ma_engine_set_time_in_milliseconds(.Some(p), ms),
+			"ma_engine_set_time_in_milliseconds",
+		)
 	}
 
 	pub fun SetVolume(self, volume: F32) -> Unit ! MiniaudioError {
@@ -583,7 +704,9 @@ def Engine {
 	pub fun ReadPcmFramesF32(self, frameCount: U64) -> List[F32] ! MiniaudioError {
 		let p = try self.RequirePtr()
 		let out: List[F32] = []
-		if frameCount == 0 { return .Ok(out) }
+		if frameCount == 0 {
+			return .Ok(out)
+		}
 
 		let channels = self.state.api.ma_engine_get_channels(.Some(p))
 		if channels == 0 {
@@ -606,7 +729,11 @@ def Engine {
 
 		var framesRead: ma_uint64 = 0
 		// SAFETY: stack local remains alive and exclusively referenced for the duration of this synchronous FFI call.
-		try CheckResult(self.state.api, self.state.api.ma_engine_read_pcm_frames(.Some(p), .Some(rawBuf), frameCount, .Some(unsafe &framesRead)), "ma_engine_read_pcm_frames")
+		try CheckResult(
+			self.state.api,
+			self.state.api.ma_engine_read_pcm_frames(.Some(p), .Some(rawBuf), frameCount, .Some(unsafe &framesRead)),
+			"ma_engine_read_pcm_frames",
+		)
 
 		let sampleCount = framesRead as I64 * channels as I64
 		let f32Ptr = rawBuf as *F32
@@ -635,7 +762,11 @@ def Engine {
 			// SAFETY: pointer was allocated by ToCString/TryAlloc and is freed once after C consumers finish.
 			unsafe alloc.Free(cpath as *ffi.CVoid)
 		}
-		CheckResult(self.state.api, self.state.api.ma_engine_play_sound(.Some(p), .Some(cpath), .None), "ma_engine_play_sound")
+		CheckResult(
+			self.state.api,
+			self.state.api.ma_engine_play_sound(.Some(p), .Some(cpath), .None),
+			"ma_engine_play_sound",
+		)
 	}
 
 	/// Loads a controllable `Sound` from a file path with `MA_SOUND_FLAG_*` flags.
@@ -721,7 +852,13 @@ def Engine {
 
 	pub fun SetListenerCone(self, index: U32, cone: Cone) -> Unit ! MiniaudioError {
 		let p = try self.RequirePtr()
-		self.state.api.ma_engine_listener_set_cone(.Some(p), index, cone.innerAngleRad, cone.outerAngleRad, cone.outerGain)
+		self.state.api.ma_engine_listener_set_cone(
+			.Some(p),
+			index,
+			cone.innerAngleRad,
+			cone.outerAngleRad,
+			cone.outerGain,
+		)
 		.Ok(.())
 	}
 
@@ -731,7 +868,13 @@ def Engine {
 		var outer: F32 = 0.0
 		var gain: F32 = 0.0
 		// SAFETY: stack local remains alive and exclusively referenced for the duration of this synchronous FFI call.
-		self.state.api.ma_engine_listener_get_cone(.Some(p), index, .Some(unsafe &inner), .Some(unsafe &outer), .Some(unsafe &gain))
+		self.state.api.ma_engine_listener_get_cone(
+			.Some(p),
+			index,
+			.Some(unsafe &inner),
+			.Some(unsafe &outer),
+			.Some(unsafe &gain),
+		)
 		.Ok(Cone.New(inner, outer, gain))
 	}
 
@@ -748,7 +891,11 @@ def Engine {
 
 	pub fun SetListenerEnabled(self, index: U32, enabled: Bool) -> Unit ! MiniaudioError {
 		let p = try self.RequirePtr()
-		let flag = if enabled { MA_TRUE as U32 } else { MA_FALSE as U32 }
+		let flag = if enabled {
+			MA_TRUE as U32
+		} else {
+			MA_FALSE as U32
+		}
 		self.state.api.ma_engine_listener_set_enabled(.Some(p), index, flag)
 		.Ok(.())
 	}
@@ -833,7 +980,9 @@ def Sound {
 	/// own allocation to avoid dereferencing freed engine memory.
 
 	pub fun Close(self) {
-		if self.state.closed { return }
+		if self.state.closed {
+			return
+		}
 		self.state.closed = true
 		match self.state.ptr {
 			.Some(p) => {
@@ -853,7 +1002,9 @@ def Sound {
 	}
 
 	pub fun RawPtr(self) -> ?*ma_sound {
-		if self.state.closed || self.state.engineState.closed { return .None }
+		if self.state.closed || self.state.engineState.closed {
+			return .None
+		}
 		self.state.ptr
 	}
 
@@ -869,12 +1020,20 @@ def Sound {
 
 	pub fun StopWithFadeMs(self, fadeMs: U64) -> Unit ! MiniaudioError {
 		let p = try self.RequirePtr()
-		CheckResult(self.state.api, self.state.api.ma_sound_stop_with_fade_in_milliseconds(.Some(p), fadeMs), "ma_sound_stop_with_fade_in_milliseconds")
+		CheckResult(
+			self.state.api,
+			self.state.api.ma_sound_stop_with_fade_in_milliseconds(.Some(p), fadeMs),
+			"ma_sound_stop_with_fade_in_milliseconds",
+		)
 	}
 
 	pub fun StopWithFadeFrames(self, fadeFrames: U64) -> Unit ! MiniaudioError {
 		let p = try self.RequirePtr()
-		CheckResult(self.state.api, self.state.api.ma_sound_stop_with_fade_in_pcm_frames(.Some(p), fadeFrames), "ma_sound_stop_with_fade_in_pcm_frames")
+		CheckResult(
+			self.state.api,
+			self.state.api.ma_sound_stop_with_fade_in_pcm_frames(.Some(p), fadeFrames),
+			"ma_sound_stop_with_fade_in_pcm_frames",
+		)
 	}
 
 	pub fun ResetStopTimeAndFade(self) -> Unit ! MiniaudioError {
@@ -929,7 +1088,11 @@ def Sound {
 
 	pub fun SetLooping(self, looping: Bool) -> Unit ! MiniaudioError {
 		let p = try self.RequirePtr()
-		let flag = if looping { MA_TRUE as U32 } else { MA_FALSE as U32 }
+		let flag = if looping {
+			MA_TRUE as U32
+		} else {
+			MA_FALSE as U32
+		}
 		self.state.api.ma_sound_set_looping(.Some(p), flag)
 		.Ok(.())
 	}
@@ -951,19 +1114,31 @@ def Sound {
 
 	pub fun SeekToPcmFrame(self, frameIndex: U64) -> Unit ! MiniaudioError {
 		let p = try self.RequirePtr()
-		CheckResult(self.state.api, self.state.api.ma_sound_seek_to_pcm_frame(.Some(p), frameIndex), "ma_sound_seek_to_pcm_frame")
+		CheckResult(
+			self.state.api,
+			self.state.api.ma_sound_seek_to_pcm_frame(.Some(p), frameIndex),
+			"ma_sound_seek_to_pcm_frame",
+		)
 	}
 
 	pub fun SeekToSecond(self, seconds: F32) -> Unit ! MiniaudioError {
 		let p = try self.RequirePtr()
-		CheckResult(self.state.api, self.state.api.ma_sound_seek_to_second(.Some(p), seconds), "ma_sound_seek_to_second")
+		CheckResult(
+			self.state.api,
+			self.state.api.ma_sound_seek_to_second(.Some(p), seconds),
+			"ma_sound_seek_to_second",
+		)
 	}
 
 	pub fun CursorInPcmFrames(self) -> U64 ! MiniaudioError {
 		let p = try self.RequirePtr()
 		var cursor: ma_uint64 = 0
 		// SAFETY: stack local remains alive and exclusively referenced for the duration of this synchronous FFI call.
-		try CheckResult(self.state.api, self.state.api.ma_sound_get_cursor_in_pcm_frames(.Some(p), .Some(unsafe &cursor)), "ma_sound_get_cursor_in_pcm_frames")
+		try CheckResult(
+			self.state.api,
+			self.state.api.ma_sound_get_cursor_in_pcm_frames(.Some(p), .Some(unsafe &cursor)),
+			"ma_sound_get_cursor_in_pcm_frames",
+		)
 		.Ok(cursor)
 	}
 
@@ -971,7 +1146,11 @@ def Sound {
 		let p = try self.RequirePtr()
 		var length: ma_uint64 = 0
 		// SAFETY: stack local remains alive and exclusively referenced for the duration of this synchronous FFI call.
-		try CheckResult(self.state.api, self.state.api.ma_sound_get_length_in_pcm_frames(.Some(p), .Some(unsafe &length)), "ma_sound_get_length_in_pcm_frames")
+		try CheckResult(
+			self.state.api,
+			self.state.api.ma_sound_get_length_in_pcm_frames(.Some(p), .Some(unsafe &length)),
+			"ma_sound_get_length_in_pcm_frames",
+		)
 		.Ok(length)
 	}
 
@@ -979,7 +1158,11 @@ def Sound {
 		let p = try self.RequirePtr()
 		var cursor: F32 = 0.0
 		// SAFETY: stack local remains alive and exclusively referenced for the duration of this synchronous FFI call.
-		try CheckResult(self.state.api, self.state.api.ma_sound_get_cursor_in_seconds(.Some(p), .Some(unsafe &cursor)), "ma_sound_get_cursor_in_seconds")
+		try CheckResult(
+			self.state.api,
+			self.state.api.ma_sound_get_cursor_in_seconds(.Some(p), .Some(unsafe &cursor)),
+			"ma_sound_get_cursor_in_seconds",
+		)
 		.Ok(cursor)
 	}
 
@@ -987,7 +1170,11 @@ def Sound {
 		let p = try self.RequirePtr()
 		var length: F32 = 0.0
 		// SAFETY: stack local remains alive and exclusively referenced for the duration of this synchronous FFI call.
-		try CheckResult(self.state.api, self.state.api.ma_sound_get_length_in_seconds(.Some(p), .Some(unsafe &length)), "ma_sound_get_length_in_seconds")
+		try CheckResult(
+			self.state.api,
+			self.state.api.ma_sound_get_length_in_seconds(.Some(p), .Some(unsafe &length)),
+			"ma_sound_get_length_in_seconds",
+		)
 		.Ok(length)
 	}
 
@@ -1007,14 +1194,22 @@ def Sound {
 
 	pub fun SetEndCallback(self, callback: SoundEndCallback, userData: ?*ffi.CVoid) -> Unit ! MiniaudioError {
 		let p = try self.RequirePtr()
-		CheckResult(self.state.api, self.state.api.ma_sound_set_end_callback(.Some(p), callback, userData), "ma_sound_set_end_callback")
+		CheckResult(
+			self.state.api,
+			self.state.api.ma_sound_set_end_callback(.Some(p), callback, userData),
+			"ma_sound_set_end_callback",
+		)
 	}
 
 	// --- 3D Spatialization ---
 
 	pub fun SetSpatializationEnabled(self, enabled: Bool) -> Unit ! MiniaudioError {
 		let p = try self.RequirePtr()
-		let flag = if enabled { MA_TRUE as U32 } else { MA_FALSE as U32 }
+		let flag = if enabled {
+			MA_TRUE as U32
+		} else {
+			MA_FALSE as U32
+		}
 		self.state.api.ma_sound_set_spatialization_enabled(.Some(p), flag)
 		.Ok(.())
 	}
@@ -1279,7 +1474,9 @@ def DeviceConfig {
 	/// Validates low-level device configuration fields before calling into native miniaudio.
 
 	pub fun Validate(self) -> Unit ! MiniaudioError {
-		let validType = self.deviceType == ma_device_type_playback || self.deviceType == ma_device_type_capture || self.deviceType == ma_device_type_duplex || self.deviceType == ma_device_type_loopback
+		let validType = self.deviceType == ma_device_type_playback ||
+			self.deviceType == ma_device_type_capture || self.deviceType == ma_device_type_duplex ||
+			self.deviceType == ma_device_type_loopback
 		if !validType {
 			return .Err(MiniaudioError.New(ERR_INVALID_ARGUMENT, "invalid ma_device_type"))
 		}
@@ -1325,8 +1522,16 @@ def Device {
 		rawCfg.periodSizeInMilliseconds = config.periodSizeInMilliseconds
 		rawCfg.periods = config.periods
 		rawCfg.performanceProfile = config.performanceProfile
-		rawCfg.noPreSilencedOutputBuffer = if config.noPreSilencedOutputBuffer { MA_TRUE as U8 } else { MA_FALSE as U8 }
-		rawCfg.noClip = if config.noClip { MA_TRUE as U8 } else { MA_FALSE as U8 }
+		rawCfg.noPreSilencedOutputBuffer = if config.noPreSilencedOutputBuffer {
+			MA_TRUE as U8
+		} else {
+			MA_FALSE as U8
+		}
+		rawCfg.noClip = if config.noClip {
+			MA_TRUE as U8
+		} else {
+			MA_FALSE as U8
+		}
 		rawCfg.dataCallback = config.dataCallback
 		rawCfg.notificationCallback = config.notificationCallback
 		rawCfg.pUserData = config.userData
@@ -1336,7 +1541,9 @@ def Device {
 			rawCfg.playback.channels = config.channels
 			rawCfg.playback.shareMode = config.shareMode
 		}
-		if config.deviceType == ma_device_type_capture || config.deviceType == ma_device_type_duplex || config.deviceType == ma_device_type_loopback {
+		if config.deviceType == ma_device_type_capture ||
+				config.deviceType == ma_device_type_duplex ||
+				config.deviceType == ma_device_type_loopback {
 			rawCfg.capture.format = config.format
 			rawCfg.capture.channels = config.channels
 			rawCfg.capture.shareMode = config.shareMode
@@ -1370,7 +1577,9 @@ def Device {
 	/// Uninitializes and frees the device. Idempotent.
 
 	pub fun Close(self) {
-		if self.state.closed { return }
+		if self.state.closed {
+			return
+		}
 		match self.state.ptr {
 			.Some(p) => {
 				self.state.api.ma_device_uninit(.Some(p))
@@ -1388,7 +1597,9 @@ def Device {
 	}
 
 	pub fun RawPtr(self) -> ?*ma_device {
-		if self.state.closed { return .None }
+		if self.state.closed {
+			return .None
+		}
 		self.state.ptr
 	}
 
@@ -1414,27 +1625,43 @@ def Device {
 
 	pub fun SetMasterVolume(self, volume: F32) -> Unit ! MiniaudioError {
 		let p = try self.RequirePtr()
-		CheckResult(self.state.api, self.state.api.ma_device_set_master_volume(.Some(p), volume), "ma_device_set_master_volume")
+		CheckResult(
+			self.state.api,
+			self.state.api.ma_device_set_master_volume(.Some(p), volume),
+			"ma_device_set_master_volume",
+		)
 	}
 
 	pub fun MasterVolume(self) -> F32 ! MiniaudioError {
 		let p = try self.RequirePtr()
 		var vol: F32 = 0.0
 		// SAFETY: stack local remains alive and exclusively referenced for the duration of this synchronous FFI call.
-		try CheckResult(self.state.api, self.state.api.ma_device_get_master_volume(.Some(p), .Some(unsafe &vol)), "ma_device_get_master_volume")
+		try CheckResult(
+			self.state.api,
+			self.state.api.ma_device_get_master_volume(.Some(p), .Some(unsafe &vol)),
+			"ma_device_get_master_volume",
+		)
 		.Ok(vol)
 	}
 
 	pub fun SetMasterVolumeDb(self, gainDb: F32) -> Unit ! MiniaudioError {
 		let p = try self.RequirePtr()
-		CheckResult(self.state.api, self.state.api.ma_device_set_master_volume_db(.Some(p), gainDb), "ma_device_set_master_volume_db")
+		CheckResult(
+			self.state.api,
+			self.state.api.ma_device_set_master_volume_db(.Some(p), gainDb),
+			"ma_device_set_master_volume_db",
+		)
 	}
 
 	pub fun MasterVolumeDb(self) -> F32 ! MiniaudioError {
 		let p = try self.RequirePtr()
 		var gainDb: F32 = 0.0
 		// SAFETY: stack local remains alive and exclusively referenced for the duration of this synchronous FFI call.
-		try CheckResult(self.state.api, self.state.api.ma_device_get_master_volume_db(.Some(p), .Some(unsafe &gainDb)), "ma_device_get_master_volume_db")
+		try CheckResult(
+			self.state.api,
+			self.state.api.ma_device_get_master_volume_db(.Some(p), .Some(unsafe &gainDb)),
+			"ma_device_get_master_volume_db",
+		)
 		.Ok(gainDb)
 	}
 
@@ -1448,7 +1675,17 @@ def Device {
 		}
 		var outLen: USize = 0
 		// SAFETY: stack local remains alive and exclusively referenced for the duration of this synchronous FFI call.
-		try CheckResult(self.state.api, self.state.api.ma_device_get_name(.Some(p), deviceType, .Some(buf as *U8), cap as USize, .Some(unsafe &outLen)), "ma_device_get_name")
+		try CheckResult(
+			self.state.api,
+			self.state.api.ma_device_get_name(
+				.Some(p),
+				deviceType,
+				.Some(buf as *U8),
+				cap as USize,
+				.Some(unsafe &outLen),
+			),
+			"ma_device_get_name",
+		)
 		// Always NUL-terminate within bounds and honor the returned length.
 		let maxLen = (cap - 1) as USize
 		let n = if outLen > maxLen { maxLen } else { outLen }
