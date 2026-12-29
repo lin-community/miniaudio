@@ -1,12 +1,21 @@
 # miniaudio
 
-[miniaudio](https://miniaud.io/) (`v0.11.26`) C API dynamic FFI bindings and idiomatic Lin wrappers for high-level audio engine/sound playback, 3D spatialization, and low-level audio device I/O.
+English | [简体中文](README.zh-CN.md)
 
-Raw bindings (`src/raw.lin`) are generated from `headers/miniaudio_api.h` (curated from the archived official `headers/miniaudio.h` v0.11.26) using `bindgen --mode dynamic` (`core.ffi` C ABI types, `std.ffi` C-string helpers, and `LoadLibraryA`/`dlopen` dynamic loading, zero link-time C toolchain dependency).
+[miniaudio](https://miniaud.io/) (`v0.11.26`) C API dynamic FFI bindings and idiomatic Lin wrappers for high-level audio engine/sound playback, 3D spatialization, and low-level audio device I/O. Requires Lin `>=0.22.0` and `lin-community/dynload` (`>=0.1.5`).
+
+Raw bindings (`src/raw.lin`) are generated from `headers/miniaudio_api.h` (curated from the archived official `headers/miniaudio.h` v0.11.26) using `bindgen --mode dynamic` (`core.ffi` C ABI types, `core.alloc`, `dynload`, and `LoadLibraryA`/`dlopen` dynamic loading, zero link-time C toolchain dependency).
+
+## Installation
+
+```toml
+[dependencies]
+"lin-community/miniaudio" = "0.1.3"
+```
 
 ## Features
 
-- **Dynamic Loading (`core.ffi` + `std.ffi`)**: Loads `miniaudio` at runtime with cross-platform candidate resolution (`miniaudio.dll` / `libminiaudio.so` / `libminiaudio.dylib`) and `LIN_MINIAUDIO_LIB` environment variable override.
+- **Dynamic Loading (`dynload`)**: Loads `miniaudio` at runtime via `lin-community/dynload` with cross-platform candidate resolution (`miniaudio.dll` / `libminiaudio.so` / `libminiaudio.dylib`) and `LIN_MINIAUDIO_LIB` environment variable override.
 - **High-Level `Engine` & `Sound` APIs**:
   - `Engine.InitDefault()` / `Engine.Init(config)` / `EngineConfig.Headless(channels, sampleRate)` (offline mixing without audio hardware).
   - Fire-and-forget `engine.PlaySound(path)` and controllable `Sound` via `engine.LoadSound(path, flags)` and `sound.Clone(flags)`.
@@ -167,7 +176,7 @@ fun OpenPlaybackDevice() -> Unit ! miniaudio.MiniaudioError {
 | `ma_sound` | 1024 bytes | `SOUND_STORAGE_BYTES = 4096` |
 | `ma_device` | 3944 bytes | `DEVICE_STORAGE_BYTES = 8192` |
 
-`Engine.InitWithLib` / `Device.InitWithLib` verify the loaded runtime reports the supported **0.11.x** ABI family before using these buffers. `AllocZeroed` relies on `std.alloc.TryAlloc` zero-initialization and returns `ERR_ALLOCATION_FAILED` on OOM. C ABI scalar/function-pointer types come from `core.ffi`; `std.ffi` is used only for C-string conversion helpers.
+`Engine.InitWithLib` / `Device.InitWithLib` verify the loaded runtime reports the supported **0.11.x** ABI family before using these buffers. `AllocZeroed` uses `core.alloc` zero-initialization and returns `ERR_ALLOCATION_FAILED` on OOM. C ABI scalar/function-pointer types come from `core.ffi`; `std.ffi` is used only for C-string conversion helpers.
 
 ## Regenerating Raw Bindings
 
