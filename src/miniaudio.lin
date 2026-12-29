@@ -176,21 +176,21 @@ pub fun ResultName(result: ma_result) -> String {
 ///
 /// **Real-Time `@NoGC` Constraint**: The function passed here MUST be annotated with `@NoGC`
 /// and must not allocate GC-managed memory, acquire blocking locks, or perform blocking I/O.
-pub type AudioDataCallback = ma_device_data_proc
+pub alias AudioDataCallback = ma_device_data_proc
 
 /// Engine post-mix callback invoked on the audio thread at the end of `ma_engine_read_pcm_frames`.
 ///
 /// **Real-Time `@NoGC` Constraint**: MUST be annotated with `@NoGC` and avoid GC allocations or blocking.
-pub type EngineProcessCallback = ma_engine_process_proc
+pub alias EngineProcessCallback = ma_engine_process_proc
 
 /// Sound completion callback invoked on the audio thread when a sound reaches its end.
 ///
 /// **Real-Time `@NoGC` Constraint**: MUST be annotated with `@NoGC`. Do NOT call `Close()`/`Stop()`/`Start()`
 /// on the sound directly from inside this callback; signal another thread via an atomic flag instead.
-pub type SoundEndCallback = ma_sound_end_proc
+pub alias SoundEndCallback = ma_sound_end_proc
 
 /// Device state notification callback.
-pub type DeviceNotificationCallback = ma_device_notification_proc
+pub alias DeviceNotificationCallback = ma_device_notification_proc
 
 // --- Value Types & Offline Helpers ---
 

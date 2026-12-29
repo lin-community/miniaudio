@@ -140,7 +140,7 @@ pub const MA_DEFAULT_SAMPLE_RATE: I32 = 48000
 pub const MA_ENGINE_MAX_LISTENERS: I32 = 4
 pub const MA_LISTENER_INDEX_CLOSEST: I64 = 4294967295
 
-pub type ma_result = I32
+pub alias ma_result = I32
 pub const MA_SUCCESS: I32 = 0
 pub const MA_ERROR: I32 = -1
 pub const MA_INVALID_ARGS: I32 = -2
@@ -213,7 +213,7 @@ pub const MA_FAILED_TO_OPEN_BACKEND_DEVICE: I32 = -401
 pub const MA_FAILED_TO_START_BACKEND_DEVICE: I32 = -402
 pub const MA_FAILED_TO_STOP_BACKEND_DEVICE: I32 = -403
 
-pub type ma_format = I32
+pub alias ma_format = I32
 pub const ma_format_unknown: I32 = 0
 pub const ma_format_u8: I32 = 1
 pub const ma_format_s16: I32 = 2
@@ -222,58 +222,58 @@ pub const ma_format_s32: I32 = 4
 pub const ma_format_f32: I32 = 5
 pub const ma_format_count: I32 = 6
 
-pub type ma_channel_mix_mode = I32
+pub alias ma_channel_mix_mode = I32
 pub const ma_channel_mix_mode_rectangular: I32 = 0
 pub const ma_channel_mix_mode_simple: I32 = 1
 pub const ma_channel_mix_mode_custom_weights: I32 = 2
 pub const ma_channel_mix_mode_default: I32 = 0
 
-pub type ma_performance_profile = I32
+pub alias ma_performance_profile = I32
 pub const ma_performance_profile_low_latency: I32 = 0
 pub const ma_performance_profile_conservative: I32 = 1
 
-pub type ma_resample_algorithm = I32
+pub alias ma_resample_algorithm = I32
 pub const ma_resample_algorithm_linear: I32 = 0
 pub const ma_resample_algorithm_custom: I32 = 1
 
-pub type ma_pan_mode = I32
+pub alias ma_pan_mode = I32
 pub const ma_pan_mode_balance: I32 = 0
 pub const ma_pan_mode_pan: I32 = 1
 
-pub type ma_mono_expansion_mode = I32
+pub alias ma_mono_expansion_mode = I32
 pub const ma_mono_expansion_mode_duplicate: I32 = 0
 pub const ma_mono_expansion_mode_average: I32 = 1
 pub const ma_mono_expansion_mode_stereo_only: I32 = 2
 pub const ma_mono_expansion_mode_default: I32 = 0
 
-pub type ma_attenuation_model = I32
+pub alias ma_attenuation_model = I32
 pub const ma_attenuation_model_none: I32 = 0
 pub const ma_attenuation_model_inverse: I32 = 1
 pub const ma_attenuation_model_linear: I32 = 2
 pub const ma_attenuation_model_exponential: I32 = 3
 
-pub type ma_positioning = I32
+pub alias ma_positioning = I32
 pub const ma_positioning_absolute: I32 = 0
 pub const ma_positioning_relative: I32 = 1
 
-pub type ma_device_type = I32
+pub alias ma_device_type = I32
 pub const ma_device_type_playback: I32 = 1
 pub const ma_device_type_capture: I32 = 2
 pub const ma_device_type_duplex: I32 = 3
 pub const ma_device_type_loopback: I32 = 4
 
-pub type ma_device_state = I32
+pub alias ma_device_state = I32
 pub const ma_device_state_uninitialized: I32 = 0
 pub const ma_device_state_stopped: I32 = 1
 pub const ma_device_state_started: I32 = 2
 pub const ma_device_state_starting: I32 = 3
 pub const ma_device_state_stopping: I32 = 4
 
-pub type ma_share_mode = I32
+pub alias ma_share_mode = I32
 pub const ma_share_mode_shared: I32 = 0
 pub const ma_share_mode_exclusive: I32 = 1
 
-pub type ma_sound_flags = I32
+pub alias ma_sound_flags = I32
 pub const MA_SOUND_FLAG_STREAM: I32 = 1
 pub const MA_SOUND_FLAG_DECODE: I32 = 2
 pub const MA_SOUND_FLAG_ASYNC: I32 = 4
@@ -284,41 +284,41 @@ pub const MA_SOUND_FLAG_NO_DEFAULT_ATTACHMENT: I32 = 4096
 pub const MA_SOUND_FLAG_NO_PITCH: I32 = 8192
 pub const MA_SOUND_FLAG_NO_SPATIALIZATION: I32 = 16384
 
-pub type ma_engine = ffi.CVoid
+pub alias ma_engine = ffi.CVoid
 
-pub type ma_sound = ffi.CVoid
+pub alias ma_sound = ffi.CVoid
 
-pub type ma_device = ffi.CVoid
+pub alias ma_device = ffi.CVoid
 
-pub type ma_context = ffi.CVoid
+pub alias ma_context = ffi.CVoid
 
-pub type ma_log = ffi.CVoid
+pub alias ma_log = ffi.CVoid
 
-pub type ma_node = ffi.CVoid
+pub alias ma_node = ffi.CVoid
 
-pub type ma_node_graph = ffi.CVoid
+pub alias ma_node_graph = ffi.CVoid
 
-pub type ma_resource_manager = ffi.CVoid
+pub alias ma_resource_manager = ffi.CVoid
 
-pub type ma_data_source = ffi.CVoid
+pub alias ma_data_source = ffi.CVoid
 
-pub type ma_fence = ffi.CVoid
+pub alias ma_fence = ffi.CVoid
 
-pub type ma_vfs = ffi.CVoid
+pub alias ma_vfs = ffi.CVoid
 
-pub type ma_device_id = ffi.CVoid
+pub alias ma_device_id = ffi.CVoid
 
-pub type ma_device_info = ffi.CVoid
+pub alias ma_device_info = ffi.CVoid
 
-pub type ma_device_descriptor = ffi.CVoid
+pub alias ma_device_descriptor = ffi.CVoid
 
-pub type ma_context_config = ffi.CVoid
+pub alias ma_context_config = ffi.CVoid
 
-pub type ma_sound_config = ffi.CVoid
+pub alias ma_sound_config = ffi.CVoid
 
-pub type ma_resampling_backend_vtable = ffi.CVoid
+pub alias ma_resampling_backend_vtable = ffi.CVoid
 
-pub type ma_device_notification = ffi.CVoid
+pub alias ma_device_notification = ffi.CVoid
 
 @ReprC
 pub struct ma_vec3f {
@@ -479,23 +479,23 @@ pub struct ma_engine_config {
 	pub pitchResampling: ma_resampler_config
 }
 
-pub type ma_int8 = I8
-pub type ma_uint8 = U8
-pub type ma_int16 = I16
-pub type ma_uint16 = U16
-pub type ma_int32 = I32
-pub type ma_uint32 = U32
-pub type ma_int64 = I64
-pub type ma_uint64 = U64
-pub type ma_bool8 = ma_uint8
-pub type ma_bool32 = ma_uint32
-pub type ma_channel = ma_uint8
-pub type ma_sound_group = ma_sound
-pub type ma_device_data_proc = ?ffi.CFunc[(?*ma_device, ?*ffi.CVoid, ?*ffi.CVoid, ma_uint32) -> Unit]
-pub type ma_device_notification_proc = ?ffi.CFunc[(?*ma_device_notification) -> Unit]
-pub type ma_stop_proc = ?ffi.CFunc[(?*ma_device) -> Unit]
-pub type ma_engine_process_proc = ?ffi.CFunc[(?*ffi.CVoid, ?*F32, ma_uint64) -> Unit]
-pub type ma_sound_end_proc = ?ffi.CFunc[(?*ffi.CVoid, ?*ma_sound) -> Unit]
+pub alias ma_int8 = I8
+pub alias ma_uint8 = U8
+pub alias ma_int16 = I16
+pub alias ma_uint16 = U16
+pub alias ma_int32 = I32
+pub alias ma_uint32 = U32
+pub alias ma_int64 = I64
+pub alias ma_uint64 = U64
+pub alias ma_bool8 = ma_uint8
+pub alias ma_bool32 = ma_uint32
+pub alias ma_channel = ma_uint8
+pub alias ma_sound_group = ma_sound
+pub alias ma_device_data_proc = ?ffi.CFunc[(?*ma_device, ?*ffi.CVoid, ?*ffi.CVoid, ma_uint32) -> Unit]
+pub alias ma_device_notification_proc = ?ffi.CFunc[(?*ma_device_notification) -> Unit]
+pub alias ma_stop_proc = ?ffi.CFunc[(?*ma_device) -> Unit]
+pub alias ma_engine_process_proc = ?ffi.CFunc[(?*ffi.CVoid, ?*F32, ma_uint64) -> Unit]
+pub alias ma_sound_end_proc = ?ffi.CFunc[(?*ffi.CVoid, ?*ma_sound) -> Unit]
 
 /// Dynamically loaded C API function pointer table.
 pub struct Api {
