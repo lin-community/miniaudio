@@ -1,0 +1,18 @@
+//! Demonstrates offline miniaudio configuration validation and optional headless engine probing.
+
+import src as miniaudio
+
+pub fun Main() {
+	let cfg = miniaudio.EngineConfig.Headless(2, 48000)
+	match cfg.Validate() {
+		.Ok(_) => Println("Headless config valid: ${cfg.channels}ch @ ${cfg.sampleRate} Hz")
+		.Err(e) => Println("Invalid config: ${e.ToString()}")
+	}
+	Println("libminiaudio available: ${miniaudio.IsAvailable()}")
+	if miniaudio.IsAvailable() {
+		match miniaudio.VersionString() {
+			.Ok(ver) => Println("Loaded miniaudio version: ${ver}")
+			.Err(e) => Println("Version query failed: ${e.ToString()}")
+		}
+	}
+}

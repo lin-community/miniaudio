@@ -4,9 +4,9 @@ import core.atomic
 import core.ffi
 import core.alloc
 import std.fs
-import std.os
 import std.testing
 
+// SAFETY: atomic.I64 provides synchronized lock-free access across audio and test threads.
 unsafe var gProcessCallbackFrames: atomic.I64 = atomic.I64.New(0)
 
 // --- Example @NoGC Real-Time Audio Callbacks ---
@@ -23,6 +23,7 @@ fun SilenceDataCallback(pDevice: ?*ma_device, pOutput: ?*ffi.CVoid, pInput: ?*ff
 fun CountingEngineProcessCallback(pUserData: ?*ffi.CVoid, pFramesOut: ?*F32, frameCount: ma_uint64) {
 	_ = pUserData
 	_ = pFramesOut
+	// SAFETY: gProcessCallbackFrames is an atomic.I64 updated lock-free from the @NoGC audio callback.
 	unsafe {
 		_ = gProcessCallbackFrames.FetchAdd(frameCount as I64)
 	}
@@ -255,6 +256,7 @@ fun AbsF32(v: F32) -> F32 {
 @Test
 fun TestNativeVersionAndUtilities(t: ^testing.Test) {
 	if !IsAvailable() {
+		t.Skip("libminiaudio not installed on host")
 		return
 	}
 
@@ -287,6 +289,7 @@ fun TestNativeVersionAndUtilities(t: ^testing.Test) {
 @Test
 fun TestHeadlessEngineLifecycleAndSpatialization(t: ^testing.Test) {
 	if !IsAvailable() {
+		t.Skip("libminiaudio not installed on host")
 		return
 	}
 
@@ -440,10 +443,12 @@ fun BuildTinyWavBytes(frameCount: U32) -> List[U8] {
 @Test
 fun TestNativeSoundAndNoGcProcessCallback(t: ^testing.Test) {
 	if !IsAvailable() {
+		t.Skip("libminiaudio not installed on host")
 		return
 	}
 
 	// Verify @NoGC onProcess callback actually fires from miniaudio's native mixing engine.
+	// SAFETY: gProcessCallbackFrames is an atomic.I64 reset before engine initialization.
 	unsafe {
 		gProcessCallbackFrames.Store(0)
 	}
@@ -458,14 +463,8 @@ fun TestNativeSoundAndNoGcProcessCallback(t: ^testing.Test) {
 	}
 	defer engine.Close()
 
-	// Write a tiny valid WAV file to temp dir and test Sound APIs end-to-end.
-	let tmpDir = match os.LookupEnv("TEMP") {
-		.Some(v) => v
-		.None => match os.LookupEnv("TMPDIR") {
-			.Some(v) => v
-			.None => "/tmp"
-		}
-	}
+	// Write a tiny valid WAV file to per-test temp dir and test Sound APIs end-to-end.
+	let tmpDir = t.TempDir()
 	let wavPath = tmpDir + "/lin_miniaudio_test_tone.wav"
 	let wavBytes = BuildTinyWavBytes(256)
 	match fs.WriteBytes(wavPath, wavBytes.AsSlice()) {
@@ -581,6 +580,7 @@ fun TestNativeSoundAndNoGcProcessCallback(t: ^testing.Test) {
 		.Ok(samples) => t.Equal(samples.Len(), 128)
 		.Err(e) => t.Fail("ReadPcmFramesF32 during playback failed: " + e.ToString())
 	}
+	// SAFETY: gProcessCallbackFrames is an atomic.I64 read after ReadPcmFramesF32 returns.
 	let cbFrames = unsafe gProcessCallbackFrames.Load()
 	t.Assert(cbFrames >= 64)
 	let cloned = match sound.Clone(MA_SOUND_FLAG_NO_SPATIALIZATION as U32) {
@@ -611,6 +611,7 @@ fun IsHandleClosedResult[T](res: T ! MiniaudioError) -> Bool {
 @Test
 fun TestSoundOperationsRejectedAfterEngineClose(t: ^testing.Test) {
 	if !IsAvailable() {
+		t.Skip("libminiaudio not installed on host")
 		return
 	}
 
@@ -623,13 +624,7 @@ fun TestSoundOperationsRejectedAfterEngineClose(t: ^testing.Test) {
 		}
 	}
 
-	let tmpDir = match os.LookupEnv("TEMP") {
-		.Some(v) => v
-		.None => match os.LookupEnv("TMPDIR") {
-			.Some(v) => v
-			.None => "/tmp"
-		}
-	}
+	let tmpDir = t.TempDir()
 	let wavPath = tmpDir + "/lin_miniaudio_test_zd5_guard.wav"
 	let wavBytes = BuildTinyWavBytes(128)
 	match fs.WriteBytes(wavPath, wavBytes.AsSlice()) {
@@ -1047,6 +1042,7 @@ fun TestAllocZeroedNullAndBoundsHandling(t: ^testing.Test) {
 	match AllocZeroed(0) {
 		.Ok(p) => {
 			if p as USize != 0 {
+				// SAFETY: freeing non-null pointer unexpectedly returned by AllocZeroed.
 				unsafe alloc.Free(p)
 			}
 			t.Fail("expected zero-size allocation to fail")
@@ -1056,6 +1052,7 @@ fun TestAllocZeroedNullAndBoundsHandling(t: ^testing.Test) {
 	match AllocZeroed(-8) {
 		.Ok(p) => {
 			if p as USize != 0 {
+				// SAFETY: freeing non-null pointer unexpectedly returned by AllocZeroed.
 				unsafe alloc.Free(p)
 			}
 			t.Fail("expected negative allocation to fail")
@@ -1066,6 +1063,7 @@ fun TestAllocZeroedNullAndBoundsHandling(t: ^testing.Test) {
 		.Ok(p) => {
 			t.Assert(p as USize != 0)
 			let bytes = p as *U8
+			// SAFETY: p is a valid 64-byte zeroed allocation owned by this scope and freed below.
 			unsafe {
 				var i: I64 = 0
 				for i < 64 {
@@ -1126,6 +1124,7 @@ fun TestAdversarialInteriorNulPathAndConfigBounds(t: ^testing.Test) {
 @Test
 fun TestLoadLibraryFromEmptyPathUsesFreshHandle(t: ^testing.Test) {
 	if !IsAvailable() {
+		t.Skip("libminiaudio not installed on host")
 		return
 	}
 	let before = LoadedLibraryPath()
@@ -1148,6 +1147,7 @@ fun TestLoadLibraryFromEmptyPathUsesFreshHandle(t: ^testing.Test) {
 @Test
 fun TestMissingExplicitPathPreservesLoadedState(t: ^testing.Test) {
 	if !IsAvailable() {
+		t.Skip("libminiaudio not installed on host")
 		return
 	}
 	let beforePath = LoadedLibraryPath()

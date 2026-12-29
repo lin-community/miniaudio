@@ -867,14 +867,13 @@ def Engine {
 		var inner: F32 = 0.0
 		var outer: F32 = 0.0
 		var gain: F32 = 0.0
-		// SAFETY: stack local remains alive and exclusively referenced for the duration of this synchronous FFI call.
-		self.state.api.ma_engine_listener_get_cone(
-			.Some(p),
-			index,
-			.Some(unsafe &inner),
-			.Some(unsafe &outer),
-			.Some(unsafe &gain),
-		)
+		// SAFETY: inner/outer/gain are valid local stack slots alive for ma_engine_listener_get_cone.
+		let innerPtr = unsafe &inner
+		// SAFETY: outer is a valid local stack slot alive for ma_engine_listener_get_cone.
+		let outerPtr = unsafe &outer
+		// SAFETY: gain is a valid local stack slot alive for ma_engine_listener_get_cone.
+		let gainPtr = unsafe &gain
+		self.state.api.ma_engine_listener_get_cone(.Some(p), index, .Some(innerPtr), .Some(outerPtr), .Some(gainPtr))
 		.Ok(Cone.New(inner, outer, gain))
 	}
 
@@ -1674,16 +1673,11 @@ def Device {
 			unsafe alloc.Free(buf)
 		}
 		var outLen: USize = 0
-		// SAFETY: stack local remains alive and exclusively referenced for the duration of this synchronous FFI call.
+		// SAFETY: outLen is a valid local stack slot alive for ma_device_get_name.
+		let outLenPtr = unsafe &outLen
 		try CheckResult(
 			self.state.api,
-			self.state.api.ma_device_get_name(
-				.Some(p),
-				deviceType,
-				.Some(buf as *U8),
-				cap as USize,
-				.Some(unsafe &outLen),
-			),
+			self.state.api.ma_device_get_name(.Some(p), deviceType, .Some(buf as *U8), cap as USize, .Some(outLenPtr)),
 			"ma_device_get_name",
 		)
 		// Always NUL-terminate within bounds and honor the returned length.
