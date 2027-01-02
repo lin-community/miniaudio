@@ -1,0 +1,160 @@
+// Structured error codes and offline `ma_result` name lookups for `miniaudio`.
+
+pub const ERR_HANDLE_CLOSED: I32 = -1000
+pub const ERR_INVALID_ARGUMENT: I32 = -1001
+pub const ERR_ALLOCATION_FAILED: I32 = -1002
+pub const ERR_MINIAUDIO_FAILURE: I32 = -1003
+
+/// Structured error type returned by `miniaudio` wrapper APIs.
+pub struct MiniaudioError {
+	pub code: I32
+	pub maResult: ma_result
+	pub message: String
+}
+
+def MiniaudioError {
+	pub fun New(code: I32, message: String) -> MiniaudioError {
+		MiniaudioError{ code: code; maResult: MA_SUCCESS; message: message }
+	}
+
+	pub fun FromLoadError(err: LoadError) -> MiniaudioError {
+		MiniaudioError{ code: err.code; maResult: MA_SUCCESS; message: err.message }
+	}
+
+	pub fun FromResult(result: ma_result, detail: String) -> MiniaudioError {
+		MiniaudioError{ code: ERR_MINIAUDIO_FAILURE; maResult: result; message: detail }
+	}
+
+	pub fun IsLibraryMissing(self) -> Bool {
+		self.code == ERR_LIBRARY_NOT_FOUND || self.code == ERR_SYMBOL_NOT_FOUND
+	}
+
+	pub fun IsHandleClosed(self) -> Bool {
+		self.code == ERR_HANDLE_CLOSED
+	}
+
+	pub fun ToString(self) -> String {
+		if self.code == ERR_MINIAUDIO_FAILURE {
+			return ResultName(self.maResult) + ": " + self.message
+		}
+		ErrorCodeName(self.code) + ": " + self.message
+	}
+}
+
+/// Returns a human-readable identifier for a wrapper error code.
+pub fun ErrorCodeName(code: I32) -> String {
+	if code == ERR_LIBRARY_NOT_FOUND {
+		return "ERR_LIBRARY_NOT_FOUND"
+	}
+	if code == ERR_SYMBOL_NOT_FOUND {
+		return "ERR_SYMBOL_NOT_FOUND"
+	}
+	if code == ERR_HANDLE_CLOSED {
+		return "ERR_HANDLE_CLOSED"
+	}
+	if code == ERR_INVALID_ARGUMENT {
+		return "ERR_INVALID_ARGUMENT"
+	}
+	if code == ERR_ALLOCATION_FAILED {
+		return "ERR_ALLOCATION_FAILED"
+	}
+	if code == ERR_MINIAUDIO_FAILURE {
+		return "ERR_MINIAUDIO_FAILURE"
+	}
+	"ERR_UNKNOWN"
+}
+
+/// Returns a human-readable identifier for common `ma_result` codes (offline, no library required).
+pub fun ResultName(result: ma_result) -> String {
+	if result == MA_SUCCESS {
+		return "MA_SUCCESS"
+	}
+	if result == MA_ERROR {
+		return "MA_ERROR"
+	}
+	if result == MA_INVALID_ARGS {
+		return "MA_INVALID_ARGS"
+	}
+	if result == MA_INVALID_OPERATION {
+		return "MA_INVALID_OPERATION"
+	}
+	if result == MA_OUT_OF_MEMORY {
+		return "MA_OUT_OF_MEMORY"
+	}
+	if result == MA_OUT_OF_RANGE {
+		return "MA_OUT_OF_RANGE"
+	}
+	if result == MA_ACCESS_DENIED {
+		return "MA_ACCESS_DENIED"
+	}
+	if result == MA_DOES_NOT_EXIST {
+		return "MA_DOES_NOT_EXIST"
+	}
+	if result == MA_INVALID_FILE {
+		return "MA_INVALID_FILE"
+	}
+	if result == MA_AT_END {
+		return "MA_AT_END"
+	}
+	if result == MA_BUSY {
+		return "MA_BUSY"
+	}
+	if result == MA_IO_ERROR {
+		return "MA_IO_ERROR"
+	}
+	if result == MA_UNAVAILABLE {
+		return "MA_UNAVAILABLE"
+	}
+	if result == MA_NOT_IMPLEMENTED {
+		return "MA_NOT_IMPLEMENTED"
+	}
+	if result == MA_INVALID_DATA {
+		return "MA_INVALID_DATA"
+	}
+	if result == MA_FORMAT_NOT_SUPPORTED {
+		return "MA_FORMAT_NOT_SUPPORTED"
+	}
+	if result == MA_DEVICE_TYPE_NOT_SUPPORTED {
+		return "MA_DEVICE_TYPE_NOT_SUPPORTED"
+	}
+	if result == MA_SHARE_MODE_NOT_SUPPORTED {
+		return "MA_SHARE_MODE_NOT_SUPPORTED"
+	}
+	if result == MA_NO_BACKEND {
+		return "MA_NO_BACKEND"
+	}
+	if result == MA_NO_DEVICE {
+		return "MA_NO_DEVICE"
+	}
+	if result == MA_API_NOT_FOUND {
+		return "MA_API_NOT_FOUND"
+	}
+	if result == MA_INVALID_DEVICE_CONFIG {
+		return "MA_INVALID_DEVICE_CONFIG"
+	}
+	if result == MA_DEVICE_NOT_INITIALIZED {
+		return "MA_DEVICE_NOT_INITIALIZED"
+	}
+	if result == MA_DEVICE_ALREADY_INITIALIZED {
+		return "MA_DEVICE_ALREADY_INITIALIZED"
+	}
+	if result == MA_DEVICE_NOT_STARTED {
+		return "MA_DEVICE_NOT_STARTED"
+	}
+	if result == MA_DEVICE_NOT_STOPPED {
+		return "MA_DEVICE_NOT_STOPPED"
+	}
+	if result == MA_FAILED_TO_INIT_BACKEND {
+		return "MA_FAILED_TO_INIT_BACKEND"
+	}
+	if result == MA_FAILED_TO_OPEN_BACKEND_DEVICE {
+		return "MA_FAILED_TO_OPEN_BACKEND_DEVICE"
+	}
+	if result == MA_FAILED_TO_START_BACKEND_DEVICE {
+		return "MA_FAILED_TO_START_BACKEND_DEVICE"
+	}
+	if result == MA_FAILED_TO_STOP_BACKEND_DEVICE {
+		return "MA_FAILED_TO_STOP_BACKEND_DEVICE"
+	}
+	"MA_RESULT_UNKNOWN"
+}

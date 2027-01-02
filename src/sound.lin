@@ -1,0 +1,295 @@
+// High-level controllable `Sound` lifecycle, playback, seeking, and fade controls.
+
+import core.alloc
+import core.ffi
+
+struct SoundState {
+	api: ^Api
+	// Shared GC-managed engine lifecycle state. Keeping the boxed `^EngineState`
+	// alive here (instead of a raw `*ma_engine`) lets Sound detect Engine.Close()
+	// without dereferencing freed native engine storage. The GC owns EngineState;
+	// Sound never frees it independently.
+	engineState: ^EngineState
+	ptr: ?*ma_sound
+	closed: Bool
+}
+
+/// High-level controllable sound instance bound to an `Engine`.
+///
+/// Must be closed (`defer sound.Close()`) before its parent `Engine` is closed.
+pub struct Sound {
+	state: ^SoundState
+}
+
+def Sound {
+	fun RequirePtr(self) -> *ma_sound ! MiniaudioError {
+		if self.state.closed {
+			return .Err(MiniaudioError.New(ERR_HANDLE_CLOSED, "sound is already closed"))
+		}
+		if self.state.engineState.closed {
+			return .Err(MiniaudioError.New(ERR_HANDLE_CLOSED, "engine is already closed"))
+		}
+		match self.state.ptr {
+			.Some(p) => .Ok(p)
+			.None => .Err(MiniaudioError.New(ERR_HANDLE_CLOSED, "sound handle is null"))
+		}
+	}
+
+	fun RequireEnginePtr(self) -> *ma_engine ! MiniaudioError {
+		if self.state.engineState.closed {
+			return .Err(MiniaudioError.New(ERR_HANDLE_CLOSED, "engine is already closed"))
+		}
+		match self.state.engineState.ptr {
+			.Some(p) => .Ok(p)
+			.None => .Err(MiniaudioError.New(ERR_HANDLE_CLOSED, "engine handle is null"))
+		}
+	}
+
+	/// Creates a lightweight copy of this sound sharing its underlying data source.
+	pub fun Clone(self, flags: U32) -> Sound ! MiniaudioError {
+		let p = try self.RequirePtr()
+		let enginePtr = try self.RequireEnginePtr()
+		let storage = try AllocZeroed(SOUND_STORAGE_BYTES)
+		let copyPtr = storage as *ma_sound
+		let res = self.state.api.ma_sound_init_copy(.Some(enginePtr), .Some(p), flags, .None, .Some(copyPtr))
+		if res != MA_SUCCESS {
+			// SAFETY: pointer was allocated by ToCString/TryAlloc and is freed once after C consumers finish.
+			unsafe alloc.Free(storage)
+			try CheckResult(self.state.api, res, "ma_sound_init_copy")
+		}
+		.Ok(Sound{
+			state: box SoundState{
+				api: self.state.api
+				engineState: self.state.engineState
+				ptr: .Some(copyPtr)
+				closed: false
+			}
+		})
+	}
+
+	/// Uninitializes and frees the sound. Idempotent.
+	///
+	/// If the parent `Engine` was already closed, its native state is gone;
+	/// skip the native `ma_sound_uninit` call and only release this sound's
+	/// own allocation to avoid dereferencing freed engine memory.
+	pub fun Close(self) {
+		if self.state.closed {
+			return
+		}
+		self.state.closed = true
+		match self.state.ptr {
+			.Some(p) => {
+				if !self.state.engineState.closed {
+					self.state.api.ma_sound_uninit(.Some(p))
+				}
+				// SAFETY: pointer was allocated by ToCString/TryAlloc and is freed once after C consumers finish.
+				unsafe alloc.Free(p as *ffi.CVoid)
+			}
+			.None => {}
+		}
+		self.state.ptr = .None
+	}
+
+	pub fun IsClosed(self) -> Bool {
+		self.state.closed
+	}
+
+	pub fun RawPtr(self) -> ?*ma_sound {
+		if self.state.closed || self.state.engineState.closed {
+			return .None
+		}
+		self.state.ptr
+	}
+
+	pub fun Start(self) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		CheckResult(self.state.api, self.state.api.ma_sound_start(.Some(p)), "ma_sound_start")
+	}
+
+	pub fun Stop(self) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		CheckResult(self.state.api, self.state.api.ma_sound_stop(.Some(p)), "ma_sound_stop")
+	}
+
+	pub fun StopWithFadeMs(self, fadeMs: U64) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		CheckResult(
+			self.state.api,
+			self.state.api.ma_sound_stop_with_fade_in_milliseconds(.Some(p), fadeMs),
+			"ma_sound_stop_with_fade_in_milliseconds",
+		)
+	}
+
+	pub fun StopWithFadeFrames(self, fadeFrames: U64) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		CheckResult(
+			self.state.api,
+			self.state.api.ma_sound_stop_with_fade_in_pcm_frames(.Some(p), fadeFrames),
+			"ma_sound_stop_with_fade_in_pcm_frames",
+		)
+	}
+
+	pub fun ResetStopTimeAndFade(self) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		self.state.api.ma_sound_reset_stop_time_and_fade(.Some(p))
+		.Ok(.())
+	}
+
+	pub fun SetVolume(self, volume: F32) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		self.state.api.ma_sound_set_volume(.Some(p), volume)
+		.Ok(.())
+	}
+
+	pub fun Volume(self) -> F32 ! MiniaudioError {
+		let p = try self.RequirePtr()
+		.Ok(self.state.api.ma_sound_get_volume(.Some(p)))
+	}
+
+	pub fun SetPan(self, pan: F32) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		self.state.api.ma_sound_set_pan(.Some(p), pan)
+		.Ok(.())
+	}
+
+	pub fun Pan(self) -> F32 ! MiniaudioError {
+		let p = try self.RequirePtr()
+		.Ok(self.state.api.ma_sound_get_pan(.Some(p)))
+	}
+
+	pub fun SetPanMode(self, mode: ma_pan_mode) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		self.state.api.ma_sound_set_pan_mode(.Some(p), mode)
+		.Ok(.())
+	}
+
+	pub fun PanMode(self) -> ma_pan_mode ! MiniaudioError {
+		let p = try self.RequirePtr()
+		.Ok(self.state.api.ma_sound_get_pan_mode(.Some(p)))
+	}
+
+	pub fun SetPitch(self, pitch: F32) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		self.state.api.ma_sound_set_pitch(.Some(p), pitch)
+		.Ok(.())
+	}
+
+	pub fun Pitch(self) -> F32 ! MiniaudioError {
+		let p = try self.RequirePtr()
+		.Ok(self.state.api.ma_sound_get_pitch(.Some(p)))
+	}
+
+	pub fun SetLooping(self, looping: Bool) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		let flag = if looping {
+			MA_TRUE as U32
+		} else {
+			MA_FALSE as U32
+		}
+		self.state.api.ma_sound_set_looping(.Some(p), flag)
+		.Ok(.())
+	}
+
+	pub fun IsLooping(self) -> Bool ! MiniaudioError {
+		let p = try self.RequirePtr()
+		.Ok(self.state.api.ma_sound_is_looping(.Some(p)) != 0)
+	}
+
+	pub fun IsPlaying(self) -> Bool ! MiniaudioError {
+		let p = try self.RequirePtr()
+		.Ok(self.state.api.ma_sound_is_playing(.Some(p)) != 0)
+	}
+
+	pub fun AtEnd(self) -> Bool ! MiniaudioError {
+		let p = try self.RequirePtr()
+		.Ok(self.state.api.ma_sound_at_end(.Some(p)) != 0)
+	}
+
+	pub fun SeekToPcmFrame(self, frameIndex: U64) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		CheckResult(
+			self.state.api,
+			self.state.api.ma_sound_seek_to_pcm_frame(.Some(p), frameIndex),
+			"ma_sound_seek_to_pcm_frame",
+		)
+	}
+
+	pub fun SeekToSecond(self, seconds: F32) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		CheckResult(
+			self.state.api,
+			self.state.api.ma_sound_seek_to_second(.Some(p), seconds),
+			"ma_sound_seek_to_second",
+		)
+	}
+
+	pub fun CursorInPcmFrames(self) -> U64 ! MiniaudioError {
+		let p = try self.RequirePtr()
+		var cursor: ma_uint64 = 0
+		// SAFETY: stack local remains alive and exclusively referenced for the duration of this synchronous FFI call.
+		try CheckResult(
+			self.state.api,
+			self.state.api.ma_sound_get_cursor_in_pcm_frames(.Some(p), .Some(unsafe &cursor)),
+			"ma_sound_get_cursor_in_pcm_frames",
+		)
+		.Ok(cursor)
+	}
+
+	pub fun LengthInPcmFrames(self) -> U64 ! MiniaudioError {
+		let p = try self.RequirePtr()
+		var length: ma_uint64 = 0
+		// SAFETY: stack local remains alive and exclusively referenced for the duration of this synchronous FFI call.
+		try CheckResult(
+			self.state.api,
+			self.state.api.ma_sound_get_length_in_pcm_frames(.Some(p), .Some(unsafe &length)),
+			"ma_sound_get_length_in_pcm_frames",
+		)
+		.Ok(length)
+	}
+
+	pub fun CursorInSeconds(self) -> F32 ! MiniaudioError {
+		let p = try self.RequirePtr()
+		var cursor: F32 = 0.0
+		// SAFETY: stack local remains alive and exclusively referenced for the duration of this synchronous FFI call.
+		try CheckResult(
+			self.state.api,
+			self.state.api.ma_sound_get_cursor_in_seconds(.Some(p), .Some(unsafe &cursor)),
+			"ma_sound_get_cursor_in_seconds",
+		)
+		.Ok(cursor)
+	}
+
+	pub fun LengthInSeconds(self) -> F32 ! MiniaudioError {
+		let p = try self.RequirePtr()
+		var length: F32 = 0.0
+		// SAFETY: stack local remains alive and exclusively referenced for the duration of this synchronous FFI call.
+		try CheckResult(
+			self.state.api,
+			self.state.api.ma_sound_get_length_in_seconds(.Some(p), .Some(unsafe &length)),
+			"ma_sound_get_length_in_seconds",
+		)
+		.Ok(length)
+	}
+
+	pub fun SetFadeInMs(self, volumeBeg: F32, volumeEnd: F32, fadeMs: U64) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		self.state.api.ma_sound_set_fade_in_milliseconds(.Some(p), volumeBeg, volumeEnd, fadeMs)
+		.Ok(.())
+	}
+
+	pub fun SetFadeInPcmFrames(self, volumeBeg: F32, volumeEnd: F32, fadeFrames: U64) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		self.state.api.ma_sound_set_fade_in_pcm_frames(.Some(p), volumeBeg, volumeEnd, fadeFrames)
+		.Ok(.())
+	}
+
+	/// Registers a completion callback invoked from the audio thread. Callback MUST be `@NoGC`.
+	pub fun SetEndCallback(self, callback: SoundEndCallback, userData: ?*ffi.CVoid) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		CheckResult(
+			self.state.api,
+			self.state.api.ma_sound_set_end_callback(.Some(p), callback, userData),
+			"ma_sound_set_end_callback",
+		)
+	}
+}

@@ -2,15 +2,15 @@
 
 English | [简体中文](README.zh-CN.md)
 
-[miniaudio](https://miniaud.io/) (`v0.11.26`) C API dynamic FFI bindings and idiomatic Lin wrappers for high-level audio engine/sound playback, 3D spatialization, and low-level audio device I/O. Requires Lin `>=0.22.0` and `lin-community/dynload` (`>=0.1.5`).
+[miniaudio](https://miniaud.io/) (`v0.11.26`) C API dynamic FFI bindings and idiomatic Lin wrappers for high-level audio engine/sound playback, 3D spatialization, and low-level audio device I/O. Requires Lin `>=0.22.0` (verified on `Lin 0.22.0`) and `lin-community/dynload` (`>=0.1.7`).
 
-Raw bindings (`src/raw.lin`) are generated from `headers/miniaudio_api.h` (curated from the archived official `headers/miniaudio.h` v0.11.26) using `bindgen --mode dynamic` (`core.ffi` C ABI types, `core.alloc`, `dynload`, and `LoadLibraryA`/`dlopen` dynamic loading, zero link-time C toolchain dependency).
+Raw bindings (`src/raw_types.lin`, `src/raw.lin`, `src/raw_api.lin`, `src/raw_engine_api.lin`, `src/raw_sound_api.lin`, `src/raw_device_api.lin`) are derived from `headers/miniaudio_api.h` (curated from the archived official `headers/miniaudio.h` v0.11.26) using `bindgen --mode dynamic` (`core.ffi` C ABI types, `core.alloc`, `dynload`, and `LoadLibraryA`/`dlopen` dynamic loading, zero link-time C toolchain dependency).
 
 ## Installation
 
 ```toml
 [dependencies]
-"lin-community/miniaudio" = "0.1.3"
+"lin-community/miniaudio" = "0.1.6"
 ```
 
 ## Features
@@ -200,14 +200,28 @@ When `clang` is installed, you can also pass `--clang` to use the Clang AST JSON
 
 - `LIN_MINIAUDIO_LIB`: Optional explicit path to the `miniaudio` shared library (takes precedence over platform defaults).
 
+## Benchmarks (`0.1.6`, Lin 0.22.0)
+
+Measured via `lin bench --opt speed --time 100ms --samples 3 .` (`aarch64-macos`):
+
+| Benchmark | Median | B/op | allocs/op |
+| :--- | ---: | ---: | ---: |
+| `BenchBytesPerFrameF32Stereo` | 5.3 ns | 0 B | 0 |
+| `BenchEngineConfigValidateHeadless` | 11.3 ns | 0 B | 0 |
+| `BenchResolveLibraryCandidatesMacOS` | 303.9 ns | 113 B | 2 |
+| `BenchResultNameLookup` | 5.2 ns | 0 B | 0 |
+
 ## Development & Testing
 
 All offline unit tests pass without any native library or audio hardware. When `LIN_MINIAUDIO_LIB` points to a built `miniaudio` shared library, end-to-end headless engine, WAV sound playback/spatialization, and `@NoGC` callback tests run automatically:
 
 ```bash
 lin fmt --check .
-lin check --deny-warnings .
+lin check --deny-warnings --include-tests .
 lin test --no-cache -v .
+lin test --no-cache --opt speed -v .
+lin test --no-cache --race .
+lin test --no-cache --ubsan .
 ```
 
 ## License

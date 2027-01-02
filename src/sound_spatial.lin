@@ -1,0 +1,183 @@
+// 3D spatialization controls for `Sound`.
+
+def Sound {
+	pub fun SetSpatializationEnabled(self, enabled: Bool) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		let flag = if enabled {
+			MA_TRUE as U32
+		} else {
+			MA_FALSE as U32
+		}
+		self.state.api.ma_sound_set_spatialization_enabled(.Some(p), flag)
+		.Ok(.())
+	}
+
+	pub fun IsSpatializationEnabled(self) -> Bool ! MiniaudioError {
+		let p = try self.RequirePtr()
+		.Ok(self.state.api.ma_sound_is_spatialization_enabled(.Some(p)) != 0)
+	}
+
+	pub fun SetPinnedListenerIndex(self, index: U32) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		self.state.api.ma_sound_set_pinned_listener_index(.Some(p), index)
+		.Ok(.())
+	}
+
+	pub fun PinnedListenerIndex(self) -> U32 ! MiniaudioError {
+		let p = try self.RequirePtr()
+		.Ok(self.state.api.ma_sound_get_pinned_listener_index(.Some(p)))
+	}
+
+	pub fun ListenerIndex(self) -> U32 ! MiniaudioError {
+		let p = try self.RequirePtr()
+		.Ok(self.state.api.ma_sound_get_listener_index(.Some(p)))
+	}
+
+	pub fun SetPosition(self, pos: Vec3) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		self.state.api.ma_sound_set_position(.Some(p), pos.x, pos.y, pos.z)
+		.Ok(.())
+	}
+
+	pub fun Position(self) -> Vec3 ! MiniaudioError {
+		let p = try self.RequirePtr()
+		.Ok(Vec3.FromRaw(self.state.api.ma_sound_get_position(.Some(p))))
+	}
+
+	pub fun SetDirection(self, dir: Vec3) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		self.state.api.ma_sound_set_direction(.Some(p), dir.x, dir.y, dir.z)
+		.Ok(.())
+	}
+
+	pub fun Direction(self) -> Vec3 ! MiniaudioError {
+		let p = try self.RequirePtr()
+		.Ok(Vec3.FromRaw(self.state.api.ma_sound_get_direction(.Some(p))))
+	}
+
+	pub fun SetVelocity(self, vel: Vec3) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		self.state.api.ma_sound_set_velocity(.Some(p), vel.x, vel.y, vel.z)
+		.Ok(.())
+	}
+
+	pub fun Velocity(self) -> Vec3 ! MiniaudioError {
+		let p = try self.RequirePtr()
+		.Ok(Vec3.FromRaw(self.state.api.ma_sound_get_velocity(.Some(p))))
+	}
+
+	pub fun SetAttenuationModel(self, model: ma_attenuation_model) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		self.state.api.ma_sound_set_attenuation_model(.Some(p), model)
+		.Ok(.())
+	}
+
+	pub fun AttenuationModel(self) -> ma_attenuation_model ! MiniaudioError {
+		let p = try self.RequirePtr()
+		.Ok(self.state.api.ma_sound_get_attenuation_model(.Some(p)))
+	}
+
+	pub fun SetPositioning(self, positioning: ma_positioning) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		self.state.api.ma_sound_set_positioning(.Some(p), positioning)
+		.Ok(.())
+	}
+
+	pub fun Positioning(self) -> ma_positioning ! MiniaudioError {
+		let p = try self.RequirePtr()
+		.Ok(self.state.api.ma_sound_get_positioning(.Some(p)))
+	}
+
+	pub fun SetRolloff(self, rolloff: F32) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		self.state.api.ma_sound_set_rolloff(.Some(p), rolloff)
+		.Ok(.())
+	}
+
+	pub fun Rolloff(self) -> F32 ! MiniaudioError {
+		let p = try self.RequirePtr()
+		.Ok(self.state.api.ma_sound_get_rolloff(.Some(p)))
+	}
+
+	pub fun SetMinGain(self, minGain: F32) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		self.state.api.ma_sound_set_min_gain(.Some(p), minGain)
+		.Ok(.())
+	}
+
+	pub fun MinGain(self) -> F32 ! MiniaudioError {
+		let p = try self.RequirePtr()
+		.Ok(self.state.api.ma_sound_get_min_gain(.Some(p)))
+	}
+
+	pub fun SetMaxGain(self, maxGain: F32) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		self.state.api.ma_sound_set_max_gain(.Some(p), maxGain)
+		.Ok(.())
+	}
+
+	pub fun MaxGain(self) -> F32 ! MiniaudioError {
+		let p = try self.RequirePtr()
+		.Ok(self.state.api.ma_sound_get_max_gain(.Some(p)))
+	}
+
+	pub fun SetMinDistance(self, minDistance: F32) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		self.state.api.ma_sound_set_min_distance(.Some(p), minDistance)
+		.Ok(.())
+	}
+
+	pub fun MinDistance(self) -> F32 ! MiniaudioError {
+		let p = try self.RequirePtr()
+		.Ok(self.state.api.ma_sound_get_min_distance(.Some(p)))
+	}
+
+	pub fun SetMaxDistance(self, maxDistance: F32) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		self.state.api.ma_sound_set_max_distance(.Some(p), maxDistance)
+		.Ok(.())
+	}
+
+	pub fun MaxDistance(self) -> F32 ! MiniaudioError {
+		let p = try self.RequirePtr()
+		.Ok(self.state.api.ma_sound_get_max_distance(.Some(p)))
+	}
+
+	pub fun SetCone(self, cone: Cone) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		self.state.api.ma_sound_set_cone(.Some(p), cone.innerAngleRad, cone.outerAngleRad, cone.outerGain)
+		.Ok(.())
+	}
+
+	pub fun Cone(self) -> Cone ! MiniaudioError {
+		let p = try self.RequirePtr()
+		var inner: F32 = 0.0
+		var outer: F32 = 0.0
+		var gain: F32 = 0.0
+		// SAFETY: stack local remains alive and exclusively referenced for the duration of this synchronous FFI call.
+		self.state.api.ma_sound_get_cone(.Some(p), .Some(unsafe &inner), .Some(unsafe &outer), .Some(unsafe &gain))
+		.Ok(Cone.New(inner, outer, gain))
+	}
+
+	pub fun SetDopplerFactor(self, factor: F32) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		self.state.api.ma_sound_set_doppler_factor(.Some(p), factor)
+		.Ok(.())
+	}
+
+	pub fun DopplerFactor(self) -> F32 ! MiniaudioError {
+		let p = try self.RequirePtr()
+		.Ok(self.state.api.ma_sound_get_doppler_factor(.Some(p)))
+	}
+
+	pub fun SetDirectionalAttenuationFactor(self, factor: F32) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		self.state.api.ma_sound_set_directional_attenuation_factor(.Some(p), factor)
+		.Ok(.())
+	}
+
+	pub fun DirectionalAttenuationFactor(self) -> F32 ! MiniaudioError {
+		let p = try self.RequirePtr()
+		.Ok(self.state.api.ma_sound_get_directional_attenuation_factor(.Some(p)))
+	}
+}

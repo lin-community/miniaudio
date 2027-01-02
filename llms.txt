@@ -1,4 +1,4 @@
-# Lin Programming Language — LLM Reference (lin 0.22.0-rc.1)
+# Lin Programming Language — LLM Reference (lin 0.22.0)
 
 > Auto-generated directly from the compiler's embedded prelude SSOT and source ASTs (`lin doc --format llms`).
 
@@ -14,7 +14,67 @@
 - **Machine-Readable CLI**: `lin check --format json`, `lin build --format json`, `lin test --format json`, `lin inspect --format json`, `lin targets --format json`, `lin doc --format llms`, `lin mcp`.
 
 ## Module `miniaudio`
-Idiomatic high-level and low-level Lin wrappers for `miniaudio` built on `src/raw.lin`.
+Idiomatic high-level and low-level Lin wrappers for `miniaudio` built on dynamic C FFI bindings.
+- `pub struct DeviceConfig { pub deviceType: ma_device_type pub format: ma_format pub channels: U32 pub sampleRate: U32 pub periodSizeInFrames: U32 pub periodSizeInMilliseconds: U32 pub periods: U32 pub performanceProfile: ma_performance_profile pub shareMode: ma_share_mode pub noPreSilencedOutputBuffer: Bool pub noClip: Bool pub dataCallback: AudioDataCallback pub notificationCallback: DeviceNotificationCallback pub userData: Option[*ffi.CVoid] }` — Low-level audio device configuration.
+- `pub fun DeviceConfig.Playback(format: ma_format, channels: U32, sampleRate: U32) -> DeviceConfig` — Creates a playback device configuration.
+- `pub fun DeviceConfig.Capture(format: ma_format, channels: U32, sampleRate: U32) -> DeviceConfig` — Creates a capture (microphone/input) device configuration.
+- `pub fun DeviceConfig.Duplex(format: ma_format, channels: U32, sampleRate: U32) -> DeviceConfig` — Creates a duplex (simultaneous playback + capture) device configuration.
+- `pub fun DeviceConfig.Validate(self) -> Result[Unit,MiniaudioError]` — Validates low-level device configuration fields before calling into native miniaudio.
+- `pub struct Device { /* private fields */ }` — Low-level miniaudio audio device handle.
+- `pub fun Device.Init(config: DeviceConfig) -> Result[Device,MiniaudioError]` — Initializes a low-level audio device using default library resolution.
+- `pub fun Device.InitWithLib(config: DeviceConfig, libPath: String) -> Result[Device,MiniaudioError]` — Initializes a low-level audio device with an explicit shared library path override.
+- `pub fun Device.Close(self)` — Uninitializes and frees the device. Idempotent.
+- `pub fun Device.IsClosed(self) -> Bool`
+- `pub fun Device.RawPtr(self) -> Option[*ma_device]`
+- `pub fun Device.Start(self) -> Result[Unit,MiniaudioError]`
+- `pub fun Device.Stop(self) -> Result[Unit,MiniaudioError]`
+- `pub fun Device.IsStarted(self) -> Result[Bool,MiniaudioError]`
+- `pub fun Device.State(self) -> Result[ma_device_state,MiniaudioError]`
+- `pub fun Device.SetMasterVolume(self, volume: F32) -> Result[Unit,MiniaudioError]`
+- `pub fun Device.MasterVolume(self) -> Result[F32,MiniaudioError]`
+- `pub fun Device.SetMasterVolumeDb(self, gainDb: F32) -> Result[Unit,MiniaudioError]`
+- `pub fun Device.MasterVolumeDb(self) -> Result[F32,MiniaudioError]`
+- `pub fun Device.Name(self, deviceType: ma_device_type) -> Result[String,MiniaudioError]`
+- `pub struct EngineConfig { pub channels: U32 pub sampleRate: U32 pub listenerCount: U32 pub periodSizeInFrames: U32 pub periodSizeInMilliseconds: U32 pub noAutoStart: Bool pub noDevice: Bool pub dataCallback: AudioDataCallback pub onProcess: EngineProcessCallback pub processUserData: Option[*ffi.CVoid] }` — High-level configuration for `Engine.Init`.
+- `pub fun EngineConfig.Default() -> EngineConfig` — Default audio engine configuration (uses system default playback device and auto-starts).
+- `pub fun EngineConfig.Headless(channels: U32, sampleRate: U32) -> EngineConfig` — Headless/offline engine configuration (`noDevice = true`) suitable for offline rendering and CI tests.
+- `pub fun EngineConfig.Validate(self) -> Result[Unit,MiniaudioError]` — Validates configuration fields before calling into native miniaudio.
+- `pub struct Engine { /* private fields */ }` — High-level miniaudio audio engine supporting mixing, sounds, and 3D spatialization.
+- `pub fun Engine.InitDefault() -> Result[Engine,MiniaudioError]` — Initializes an engine with default settings (system playback device).
+- `pub fun Engine.Init(config: EngineConfig) -> Result[Engine,MiniaudioError]` — Initializes an engine with the given configuration using default library resolution.
+- `pub fun Engine.InitWithLib(config: EngineConfig, libPath: String) -> Result[Engine,MiniaudioError]` — Initializes an engine with an explicit shared library path override.
+- `pub fun Engine.Close(self)` — Uninitializes and frees the engine. Idempotent and safe to call multiple times.
+- `pub fun Engine.IsClosed(self) -> Bool`
+- `pub fun Engine.RawPtr(self) -> Option[*ma_engine]`
+- `pub fun Engine.Start(self) -> Result[Unit,MiniaudioError]`
+- `pub fun Engine.Stop(self) -> Result[Unit,MiniaudioError]`
+- `pub fun Engine.Channels(self) -> Result[U32,MiniaudioError]`
+- `pub fun Engine.SampleRate(self) -> Result[U32,MiniaudioError]`
+- `pub fun Engine.TimeInPcmFrames(self) -> Result[U64,MiniaudioError]`
+- `pub fun Engine.TimeInMilliseconds(self) -> Result[U64,MiniaudioError]`
+- `pub fun Engine.SetTimeInPcmFrames(self, frames: U64) -> Result[Unit,MiniaudioError]`
+- `pub fun Engine.SetTimeInMilliseconds(self, ms: U64) -> Result[Unit,MiniaudioError]`
+- `pub fun Engine.SetVolume(self, volume: F32) -> Result[Unit,MiniaudioError]`
+- `pub fun Engine.Volume(self) -> Result[F32,MiniaudioError]`
+- `pub fun Engine.SetGainDb(self, gainDb: F32) -> Result[Unit,MiniaudioError]`
+- `pub fun Engine.GainDb(self) -> Result[F32,MiniaudioError]`
+- `pub fun Engine.ReadPcmFramesF32(self, frameCount: U64) -> Result[List[F32],MiniaudioError]` — Reads interleaved `F32` PCM frames from the engine (intended for `noDevice = true` offline mixing).
+- `pub fun Engine.PlaySound(self, filePath: String) -> Result[Unit,MiniaudioError]` — Fires and forgets a sound file playback on the engine.
+- `pub fun Engine.LoadSound(self, filePath: String, flags: U32) -> Result[Sound,MiniaudioError]` — Loads a controllable `Sound` from a file path with `MA_SOUND_FLAG_*` flags.
+- `pub fun Engine.ListenerCount(self) -> Result[U32,MiniaudioError]`
+- `pub fun Engine.FindClosestListener(self, pos: Vec3) -> Result[U32,MiniaudioError]`
+- `pub fun Engine.SetListenerPosition(self, index: U32, pos: Vec3) -> Result[Unit,MiniaudioError]`
+- `pub fun Engine.ListenerPosition(self, index: U32) -> Result[Vec3,MiniaudioError]`
+- `pub fun Engine.SetListenerDirection(self, index: U32, dir: Vec3) -> Result[Unit,MiniaudioError]`
+- `pub fun Engine.ListenerDirection(self, index: U32) -> Result[Vec3,MiniaudioError]`
+- `pub fun Engine.SetListenerVelocity(self, index: U32, vel: Vec3) -> Result[Unit,MiniaudioError]`
+- `pub fun Engine.ListenerVelocity(self, index: U32) -> Result[Vec3,MiniaudioError]`
+- `pub fun Engine.SetListenerCone(self, index: U32, cone: Cone) -> Result[Unit,MiniaudioError]`
+- `pub fun Engine.ListenerCone(self, index: U32) -> Result[Cone,MiniaudioError]`
+- `pub fun Engine.SetListenerWorldUp(self, index: U32, up: Vec3) -> Result[Unit,MiniaudioError]`
+- `pub fun Engine.ListenerWorldUp(self, index: U32) -> Result[Vec3,MiniaudioError]`
+- `pub fun Engine.SetListenerEnabled(self, index: U32, enabled: Bool) -> Result[Unit,MiniaudioError]`
+- `pub fun Engine.IsListenerEnabled(self, index: U32) -> Result[Bool,MiniaudioError]`
 - `pub const ERR_HANDLE_CLOSED: I32`
 - `pub const ERR_INVALID_ARGUMENT: I32`
 - `pub const ERR_ALLOCATION_FAILED: I32`
@@ -57,128 +117,6 @@ Idiomatic high-level and low-level Lin wrappers for `miniaudio` built on `src/ra
 - `pub fun ResultDescription(result: ma_result) -> Result[String,MiniaudioError]` — Queries miniaudio's native human-readable description for a `ma_result` code.
 - `pub fun VolumeLinearToDb(linear: F32) -> Result[F32,MiniaudioError]` — Converts a linear volume factor to decibels using miniaudio.
 - `pub fun VolumeDbToLinear(gainDb: F32) -> Result[F32,MiniaudioError]` — Converts a decibel gain value to a linear volume factor using miniaudio.
-- `pub struct EngineConfig { pub channels: U32 pub sampleRate: U32 pub listenerCount: U32 pub periodSizeInFrames: U32 pub periodSizeInMilliseconds: U32 pub noAutoStart: Bool pub noDevice: Bool pub dataCallback: AudioDataCallback pub onProcess: EngineProcessCallback pub processUserData: Option[*ffi.CVoid] }` — High-level configuration for `Engine.Init`.
-- `pub fun EngineConfig.Default() -> EngineConfig` — Default audio engine configuration (uses system default playback device and auto-starts).
-- `pub fun EngineConfig.Headless(channels: U32, sampleRate: U32) -> EngineConfig` — Headless/offline engine configuration (`noDevice = true`) suitable for offline rendering and CI tests.
-- `pub fun EngineConfig.Validate(self) -> Result[Unit,MiniaudioError]` — Validates configuration fields before calling into native miniaudio.
-- `pub struct Engine { /* private fields */ }` — High-level miniaudio audio engine supporting mixing, sounds, and 3D spatialization.
-- `pub fun Engine.InitDefault() -> Result[Engine,MiniaudioError]` — Initializes an engine with default settings (system playback device).
-- `pub fun Engine.Init(config: EngineConfig) -> Result[Engine,MiniaudioError]` — Initializes an engine with the given configuration using default library resolution.
-- `pub fun Engine.InitWithLib(config: EngineConfig, libPath: String) -> Result[Engine,MiniaudioError]` — Initializes an engine with an explicit shared library path override.
-- `pub fun Engine.Close(self)` — Uninitializes and frees the engine. Idempotent and safe to call multiple times.
-- `pub fun Engine.IsClosed(self) -> Bool`
-- `pub fun Engine.RawPtr(self) -> Option[*ma_engine]`
-- `pub fun Engine.Start(self) -> Result[Unit,MiniaudioError]`
-- `pub fun Engine.Stop(self) -> Result[Unit,MiniaudioError]`
-- `pub fun Engine.Channels(self) -> Result[U32,MiniaudioError]`
-- `pub fun Engine.SampleRate(self) -> Result[U32,MiniaudioError]`
-- `pub fun Engine.TimeInPcmFrames(self) -> Result[U64,MiniaudioError]`
-- `pub fun Engine.TimeInMilliseconds(self) -> Result[U64,MiniaudioError]`
-- `pub fun Engine.SetTimeInPcmFrames(self, frames: U64) -> Result[Unit,MiniaudioError]`
-- `pub fun Engine.SetTimeInMilliseconds(self, ms: U64) -> Result[Unit,MiniaudioError]`
-- `pub fun Engine.SetVolume(self, volume: F32) -> Result[Unit,MiniaudioError]`
-- `pub fun Engine.Volume(self) -> Result[F32,MiniaudioError]`
-- `pub fun Engine.SetGainDb(self, gainDb: F32) -> Result[Unit,MiniaudioError]`
-- `pub fun Engine.GainDb(self) -> Result[F32,MiniaudioError]`
-- `pub fun Engine.ReadPcmFramesF32(self, frameCount: U64) -> Result[List[F32],MiniaudioError]` — Reads interleaved `F32` PCM frames from the engine (intended for `noDevice = true` offline mixing).
-- `pub fun Engine.PlaySound(self, filePath: String) -> Result[Unit,MiniaudioError]` — Fires and forgets a sound file playback on the engine.
-- `pub fun Engine.LoadSound(self, filePath: String, flags: U32) -> Result[Sound,MiniaudioError]` — Loads a controllable `Sound` from a file path with `MA_SOUND_FLAG_*` flags.
-- `pub fun Engine.ListenerCount(self) -> Result[U32,MiniaudioError]`
-- `pub fun Engine.FindClosestListener(self, pos: Vec3) -> Result[U32,MiniaudioError]`
-- `pub fun Engine.SetListenerPosition(self, index: U32, pos: Vec3) -> Result[Unit,MiniaudioError]`
-- `pub fun Engine.ListenerPosition(self, index: U32) -> Result[Vec3,MiniaudioError]`
-- `pub fun Engine.SetListenerDirection(self, index: U32, dir: Vec3) -> Result[Unit,MiniaudioError]`
-- `pub fun Engine.ListenerDirection(self, index: U32) -> Result[Vec3,MiniaudioError]`
-- `pub fun Engine.SetListenerVelocity(self, index: U32, vel: Vec3) -> Result[Unit,MiniaudioError]`
-- `pub fun Engine.ListenerVelocity(self, index: U32) -> Result[Vec3,MiniaudioError]`
-- `pub fun Engine.SetListenerCone(self, index: U32, cone: Cone) -> Result[Unit,MiniaudioError]`
-- `pub fun Engine.ListenerCone(self, index: U32) -> Result[Cone,MiniaudioError]`
-- `pub fun Engine.SetListenerWorldUp(self, index: U32, up: Vec3) -> Result[Unit,MiniaudioError]`
-- `pub fun Engine.ListenerWorldUp(self, index: U32) -> Result[Vec3,MiniaudioError]`
-- `pub fun Engine.SetListenerEnabled(self, index: U32, enabled: Bool) -> Result[Unit,MiniaudioError]`
-- `pub fun Engine.IsListenerEnabled(self, index: U32) -> Result[Bool,MiniaudioError]`
-- `pub struct Sound { /* private fields */ }` — High-level controllable sound instance bound to an `Engine`.
-- `pub fun Sound.Clone(self, flags: U32) -> Result[Sound,MiniaudioError]` — Creates a lightweight copy of this sound sharing its underlying data source.
-- `pub fun Sound.Close(self)` — Uninitializes and frees the sound. Idempotent.
-- `pub fun Sound.IsClosed(self) -> Bool`
-- `pub fun Sound.RawPtr(self) -> Option[*ma_sound]`
-- `pub fun Sound.Start(self) -> Result[Unit,MiniaudioError]`
-- `pub fun Sound.Stop(self) -> Result[Unit,MiniaudioError]`
-- `pub fun Sound.StopWithFadeMs(self, fadeMs: U64) -> Result[Unit,MiniaudioError]`
-- `pub fun Sound.StopWithFadeFrames(self, fadeFrames: U64) -> Result[Unit,MiniaudioError]`
-- `pub fun Sound.ResetStopTimeAndFade(self) -> Result[Unit,MiniaudioError]`
-- `pub fun Sound.SetVolume(self, volume: F32) -> Result[Unit,MiniaudioError]`
-- `pub fun Sound.Volume(self) -> Result[F32,MiniaudioError]`
-- `pub fun Sound.SetPan(self, pan: F32) -> Result[Unit,MiniaudioError]`
-- `pub fun Sound.Pan(self) -> Result[F32,MiniaudioError]`
-- `pub fun Sound.SetPanMode(self, mode: ma_pan_mode) -> Result[Unit,MiniaudioError]`
-- `pub fun Sound.PanMode(self) -> Result[ma_pan_mode,MiniaudioError]`
-- `pub fun Sound.SetPitch(self, pitch: F32) -> Result[Unit,MiniaudioError]`
-- `pub fun Sound.Pitch(self) -> Result[F32,MiniaudioError]`
-- `pub fun Sound.SetLooping(self, looping: Bool) -> Result[Unit,MiniaudioError]`
-- `pub fun Sound.IsLooping(self) -> Result[Bool,MiniaudioError]`
-- `pub fun Sound.IsPlaying(self) -> Result[Bool,MiniaudioError]`
-- `pub fun Sound.AtEnd(self) -> Result[Bool,MiniaudioError]`
-- `pub fun Sound.SeekToPcmFrame(self, frameIndex: U64) -> Result[Unit,MiniaudioError]`
-- `pub fun Sound.SeekToSecond(self, seconds: F32) -> Result[Unit,MiniaudioError]`
-- `pub fun Sound.CursorInPcmFrames(self) -> Result[U64,MiniaudioError]`
-- `pub fun Sound.LengthInPcmFrames(self) -> Result[U64,MiniaudioError]`
-- `pub fun Sound.CursorInSeconds(self) -> Result[F32,MiniaudioError]`
-- `pub fun Sound.LengthInSeconds(self) -> Result[F32,MiniaudioError]`
-- `pub fun Sound.SetFadeInMs(self, volumeBeg: F32, volumeEnd: F32, fadeMs: U64) -> Result[Unit,MiniaudioError]`
-- `pub fun Sound.SetFadeInPcmFrames(self, volumeBeg: F32, volumeEnd: F32, fadeFrames: U64) -> Result[Unit,MiniaudioError]`
-- `pub fun Sound.SetEndCallback(self, callback: SoundEndCallback, userData: Option[*ffi.CVoid]) -> Result[Unit,MiniaudioError]` — Registers a completion callback invoked from the audio thread. Callback MUST be `@NoGC`.
-- `pub fun Sound.SetSpatializationEnabled(self, enabled: Bool) -> Result[Unit,MiniaudioError]`
-- `pub fun Sound.IsSpatializationEnabled(self) -> Result[Bool,MiniaudioError]`
-- `pub fun Sound.SetPinnedListenerIndex(self, index: U32) -> Result[Unit,MiniaudioError]`
-- `pub fun Sound.PinnedListenerIndex(self) -> Result[U32,MiniaudioError]`
-- `pub fun Sound.ListenerIndex(self) -> Result[U32,MiniaudioError]`
-- `pub fun Sound.SetPosition(self, pos: Vec3) -> Result[Unit,MiniaudioError]`
-- `pub fun Sound.Position(self) -> Result[Vec3,MiniaudioError]`
-- `pub fun Sound.SetDirection(self, dir: Vec3) -> Result[Unit,MiniaudioError]`
-- `pub fun Sound.Direction(self) -> Result[Vec3,MiniaudioError]`
-- `pub fun Sound.SetVelocity(self, vel: Vec3) -> Result[Unit,MiniaudioError]`
-- `pub fun Sound.Velocity(self) -> Result[Vec3,MiniaudioError]`
-- `pub fun Sound.SetAttenuationModel(self, model: ma_attenuation_model) -> Result[Unit,MiniaudioError]`
-- `pub fun Sound.AttenuationModel(self) -> Result[ma_attenuation_model,MiniaudioError]`
-- `pub fun Sound.SetPositioning(self, positioning: ma_positioning) -> Result[Unit,MiniaudioError]`
-- `pub fun Sound.Positioning(self) -> Result[ma_positioning,MiniaudioError]`
-- `pub fun Sound.SetRolloff(self, rolloff: F32) -> Result[Unit,MiniaudioError]`
-- `pub fun Sound.Rolloff(self) -> Result[F32,MiniaudioError]`
-- `pub fun Sound.SetMinGain(self, minGain: F32) -> Result[Unit,MiniaudioError]`
-- `pub fun Sound.MinGain(self) -> Result[F32,MiniaudioError]`
-- `pub fun Sound.SetMaxGain(self, maxGain: F32) -> Result[Unit,MiniaudioError]`
-- `pub fun Sound.MaxGain(self) -> Result[F32,MiniaudioError]`
-- `pub fun Sound.SetMinDistance(self, minDistance: F32) -> Result[Unit,MiniaudioError]`
-- `pub fun Sound.MinDistance(self) -> Result[F32,MiniaudioError]`
-- `pub fun Sound.SetMaxDistance(self, maxDistance: F32) -> Result[Unit,MiniaudioError]`
-- `pub fun Sound.MaxDistance(self) -> Result[F32,MiniaudioError]`
-- `pub fun Sound.SetCone(self, cone: Cone) -> Result[Unit,MiniaudioError]`
-- `pub fun Sound.Cone(self) -> Result[Cone,MiniaudioError]`
-- `pub fun Sound.SetDopplerFactor(self, factor: F32) -> Result[Unit,MiniaudioError]`
-- `pub fun Sound.DopplerFactor(self) -> Result[F32,MiniaudioError]`
-- `pub fun Sound.SetDirectionalAttenuationFactor(self, factor: F32) -> Result[Unit,MiniaudioError]`
-- `pub fun Sound.DirectionalAttenuationFactor(self) -> Result[F32,MiniaudioError]`
-- `pub struct DeviceConfig { pub deviceType: ma_device_type pub format: ma_format pub channels: U32 pub sampleRate: U32 pub periodSizeInFrames: U32 pub periodSizeInMilliseconds: U32 pub periods: U32 pub performanceProfile: ma_performance_profile pub shareMode: ma_share_mode pub noPreSilencedOutputBuffer: Bool pub noClip: Bool pub dataCallback: AudioDataCallback pub notificationCallback: DeviceNotificationCallback pub userData: Option[*ffi.CVoid] }` — Low-level audio device configuration.
-- `pub fun DeviceConfig.Playback(format: ma_format, channels: U32, sampleRate: U32) -> DeviceConfig` — Creates a playback device configuration.
-- `pub fun DeviceConfig.Capture(format: ma_format, channels: U32, sampleRate: U32) -> DeviceConfig` — Creates a capture (microphone/input) device configuration.
-- `pub fun DeviceConfig.Duplex(format: ma_format, channels: U32, sampleRate: U32) -> DeviceConfig` — Creates a duplex (simultaneous playback + capture) device configuration.
-- `pub fun DeviceConfig.Validate(self) -> Result[Unit,MiniaudioError]` — Validates low-level device configuration fields before calling into native miniaudio.
-- `pub struct Device { /* private fields */ }` — Low-level miniaudio audio device handle.
-- `pub fun Device.Init(config: DeviceConfig) -> Result[Device,MiniaudioError]` — Initializes a low-level audio device using default library resolution.
-- `pub fun Device.InitWithLib(config: DeviceConfig, libPath: String) -> Result[Device,MiniaudioError]` — Initializes a low-level audio device with an explicit shared library path override.
-- `pub fun Device.Close(self)` — Uninitializes and frees the device. Idempotent.
-- `pub fun Device.IsClosed(self) -> Bool`
-- `pub fun Device.RawPtr(self) -> Option[*ma_device]`
-- `pub fun Device.Start(self) -> Result[Unit,MiniaudioError]`
-- `pub fun Device.Stop(self) -> Result[Unit,MiniaudioError]`
-- `pub fun Device.IsStarted(self) -> Result[Bool,MiniaudioError]`
-- `pub fun Device.State(self) -> Result[ma_device_state,MiniaudioError]`
-- `pub fun Device.SetMasterVolume(self, volume: F32) -> Result[Unit,MiniaudioError]`
-- `pub fun Device.MasterVolume(self) -> Result[F32,MiniaudioError]`
-- `pub fun Device.SetMasterVolumeDb(self, gainDb: F32) -> Result[Unit,MiniaudioError]`
-- `pub fun Device.MasterVolumeDb(self) -> Result[F32,MiniaudioError]`
-- `pub fun Device.Name(self, deviceType: ma_device_type) -> Result[String,MiniaudioError]`
 - `pub const ERR_LIBRARY_NOT_FOUND: I32`
 - `pub const ERR_SYMBOL_NOT_FOUND: I32`
 - `pub struct LoadError { pub code: I32 pub message: String }` — Error returned when loading the shared library or resolving a C symbol fails.
@@ -186,6 +124,123 @@ Idiomatic high-level and low-level Lin wrappers for `miniaudio` built on `src/ra
 - `pub fun LoadError.ToString(self) -> String`
 - `pub fun ResolveLibraryCandidates(overridePath: String, envPath: String, osName: String) -> List[String]` — Returns ordered candidate shared library names/paths for `osName`.
 - `pub fun CandidateLibraryPaths(overridePath: String) -> List[String]` — Returns candidate shared library paths for the current host, honoring `LIN_MINIAUDIO_LIB`.
+- `pub fun RequireSym(handle: *ffi.CVoid, name: String) -> Result[*ffi.CVoid,LoadError]`
+- `pub fun LoadApi(overridePath: String) -> Result[^Api,LoadError]` — Loads the shared library (using cached default when `overridePath` is empty).
+- `pub fun LoadLibraryFrom(path: String) -> Result[Unit,LoadError]` — Explicitly loads the shared library from `path` and sets it as the default backend.
+- `pub fun IsAvailable() -> Bool` — Returns `true` if a usable shared library can be loaded on this machine.
+- `pub fun LoadedLibraryPath() -> String` — Returns the loaded library path, or `""` if not loaded yet.
+- `pub struct Api { /* private fields */ }` — Dynamically loaded C API function pointer table.
+- `pub fun Api.ma_device_config_init(self, deviceType: ma_device_type) -> ma_device_config`
+- `pub fun Api.ma_device_init(self, pContext: Option[*ma_context], pConfig: Option[*ma_device_config], pDevice: Option[*ma_device]) -> ma_result`
+- `pub fun Api.ma_device_uninit(self, pDevice: Option[*ma_device])`
+- `pub fun Api.ma_device_start(self, pDevice: Option[*ma_device]) -> ma_result`
+- `pub fun Api.ma_device_stop(self, pDevice: Option[*ma_device]) -> ma_result`
+- `pub fun Api.ma_device_is_started(self, pDevice: Option[*ma_device]) -> ma_bool32`
+- `pub fun Api.ma_device_get_state(self, pDevice: Option[*ma_device]) -> ma_device_state`
+- `pub fun Api.ma_device_set_master_volume(self, pDevice: Option[*ma_device], volume: F32) -> ma_result`
+- `pub fun Api.ma_device_get_master_volume(self, pDevice: Option[*ma_device], pVolume: Option[*F32]) -> ma_result`
+- `pub fun Api.ma_device_set_master_volume_db(self, pDevice: Option[*ma_device], gainDB: F32) -> ma_result`
+- `pub fun Api.ma_device_get_master_volume_db(self, pDevice: Option[*ma_device], pGainDB: Option[*F32]) -> ma_result`
+- `pub fun Api.ma_device_get_name(self, pDevice: Option[*ma_device], type_: ma_device_type, pName: Option[*U8], nameCap: USize, pLengthNotIncludingNullTerminator: Option[*USize]) -> ma_result`
+- `pub fun Api.Handle(self) -> *ffi.CVoid`
+- `pub fun Api.LibraryPath(self) -> String`
+- `pub fun Api.ma_version(self, pMajor: Option[*ma_uint32], pMinor: Option[*ma_uint32], pRevision: Option[*ma_uint32])`
+- `pub fun Api.ma_version_string(self) -> Option[*U8]`
+- `pub fun Api.ma_result_description(self, result: ma_result) -> Option[*U8]`
+- `pub fun Api.ma_get_bytes_per_sample(self, format: ma_format) -> ma_uint32`
+- `pub fun Api.ma_volume_linear_to_db(self, factor: F32) -> F32`
+- `pub fun Api.ma_volume_db_to_linear(self, gain: F32) -> F32`
+- `pub fun Api.ma_engine_config_init(self) -> ma_engine_config`
+- `pub fun Api.ma_engine_init(self, pConfig: Option[*ma_engine_config], pEngine: Option[*ma_engine]) -> ma_result`
+- `pub fun Api.ma_engine_uninit(self, pEngine: Option[*ma_engine])`
+- `pub fun Api.ma_engine_read_pcm_frames(self, pEngine: Option[*ma_engine], pFramesOut: Option[*ffi.CVoid], frameCount: ma_uint64, pFramesRead: Option[*ma_uint64]) -> ma_result`
+- `pub fun Api.ma_engine_start(self, pEngine: Option[*ma_engine]) -> ma_result`
+- `pub fun Api.ma_engine_stop(self, pEngine: Option[*ma_engine]) -> ma_result`
+- `pub fun Api.ma_engine_get_channels(self, pEngine: Option[*ma_engine]) -> ma_uint32`
+- `pub fun Api.ma_engine_get_sample_rate(self, pEngine: Option[*ma_engine]) -> ma_uint32`
+- `pub fun Api.ma_engine_get_time_in_pcm_frames(self, pEngine: Option[*ma_engine]) -> ma_uint64`
+- `pub fun Api.ma_engine_get_time_in_milliseconds(self, pEngine: Option[*ma_engine]) -> ma_uint64`
+- `pub fun Api.ma_engine_set_time_in_pcm_frames(self, pEngine: Option[*ma_engine], globalTime: ma_uint64) -> ma_result`
+- `pub fun Api.ma_engine_set_time_in_milliseconds(self, pEngine: Option[*ma_engine], globalTime: ma_uint64) -> ma_result`
+- `pub fun Api.ma_engine_set_volume(self, pEngine: Option[*ma_engine], volume: F32) -> ma_result`
+- `pub fun Api.ma_engine_get_volume(self, pEngine: Option[*ma_engine]) -> F32`
+- `pub fun Api.ma_engine_set_gain_db(self, pEngine: Option[*ma_engine], gainDB: F32) -> ma_result`
+- `pub fun Api.ma_engine_get_gain_db(self, pEngine: Option[*ma_engine]) -> F32`
+- `pub fun Api.ma_engine_get_listener_count(self, pEngine: Option[*ma_engine]) -> ma_uint32`
+- `pub fun Api.ma_engine_find_closest_listener(self, pEngine: Option[*ma_engine], absolutePosX: F32, absolutePosY: F32, absolutePosZ: F32) -> ma_uint32`
+- `pub fun Api.ma_engine_listener_set_position(self, pEngine: Option[*ma_engine], listenerIndex: ma_uint32, x: F32, y: F32, z: F32)`
+- `pub fun Api.ma_engine_listener_get_position(self, pEngine: Option[*ma_engine], listenerIndex: ma_uint32) -> ma_vec3f`
+- `pub fun Api.ma_engine_listener_set_direction(self, pEngine: Option[*ma_engine], listenerIndex: ma_uint32, x: F32, y: F32, z: F32)`
+- `pub fun Api.ma_engine_listener_get_direction(self, pEngine: Option[*ma_engine], listenerIndex: ma_uint32) -> ma_vec3f`
+- `pub fun Api.ma_engine_listener_set_velocity(self, pEngine: Option[*ma_engine], listenerIndex: ma_uint32, x: F32, y: F32, z: F32)`
+- `pub fun Api.ma_engine_listener_get_velocity(self, pEngine: Option[*ma_engine], listenerIndex: ma_uint32) -> ma_vec3f`
+- `pub fun Api.ma_engine_listener_set_cone(self, pEngine: Option[*ma_engine], listenerIndex: ma_uint32, innerAngleInRadians: F32, outerAngleInRadians: F32, outerGain: F32)`
+- `pub fun Api.ma_engine_listener_get_cone(self, pEngine: Option[*ma_engine], listenerIndex: ma_uint32, pInnerAngleInRadians: Option[*F32], pOuterAngleInRadians: Option[*F32], pOuterGain: Option[*F32])`
+- `pub fun Api.ma_engine_listener_set_world_up(self, pEngine: Option[*ma_engine], listenerIndex: ma_uint32, x: F32, y: F32, z: F32)`
+- `pub fun Api.ma_engine_listener_get_world_up(self, pEngine: Option[*ma_engine], listenerIndex: ma_uint32) -> ma_vec3f`
+- `pub fun Api.ma_engine_listener_set_enabled(self, pEngine: Option[*ma_engine], listenerIndex: ma_uint32, isEnabled: ma_bool32)`
+- `pub fun Api.ma_engine_listener_is_enabled(self, pEngine: Option[*ma_engine], listenerIndex: ma_uint32) -> ma_bool32`
+- `pub fun Api.ma_engine_play_sound(self, pEngine: Option[*ma_engine], pFilePath: Option[*U8], pGroup: Option[*ma_sound_group]) -> ma_result`
+- `pub fun Api.ma_sound_init_from_file(self, pEngine: Option[*ma_engine], pFilePath: Option[*U8], flags: ma_uint32, pGroup: Option[*ma_sound_group], pDoneFence: Option[*ma_fence], pSound: Option[*ma_sound]) -> ma_result`
+- `pub fun Api.ma_sound_init_copy(self, pEngine: Option[*ma_engine], pExistingSound: Option[*ma_sound], flags: ma_uint32, pGroup: Option[*ma_sound_group], pSound: Option[*ma_sound]) -> ma_result`
+- `pub fun Api.ma_sound_uninit(self, pSound: Option[*ma_sound])`
+- `pub fun Api.ma_sound_start(self, pSound: Option[*ma_sound]) -> ma_result`
+- `pub fun Api.ma_sound_stop(self, pSound: Option[*ma_sound]) -> ma_result`
+- `pub fun Api.ma_sound_stop_with_fade_in_pcm_frames(self, pSound: Option[*ma_sound], fadeLengthInFrames: ma_uint64) -> ma_result`
+- `pub fun Api.ma_sound_stop_with_fade_in_milliseconds(self, pSound: Option[*ma_sound], fadeLengthInMilliseconds: ma_uint64) -> ma_result`
+- `pub fun Api.ma_sound_reset_stop_time_and_fade(self, pSound: Option[*ma_sound])`
+- `pub fun Api.ma_sound_set_volume(self, pSound: Option[*ma_sound], volume: F32)`
+- `pub fun Api.ma_sound_get_volume(self, pSound: Option[*ma_sound]) -> F32`
+- `pub fun Api.ma_sound_set_pan(self, pSound: Option[*ma_sound], pan: F32)`
+- `pub fun Api.ma_sound_get_pan(self, pSound: Option[*ma_sound]) -> F32`
+- `pub fun Api.ma_sound_set_pan_mode(self, pSound: Option[*ma_sound], panMode: ma_pan_mode)`
+- `pub fun Api.ma_sound_get_pan_mode(self, pSound: Option[*ma_sound]) -> ma_pan_mode`
+- `pub fun Api.ma_sound_set_pitch(self, pSound: Option[*ma_sound], pitch: F32)`
+- `pub fun Api.ma_sound_get_pitch(self, pSound: Option[*ma_sound]) -> F32`
+- `pub fun Api.ma_sound_set_looping(self, pSound: Option[*ma_sound], isLooping: ma_bool32)`
+- `pub fun Api.ma_sound_is_looping(self, pSound: Option[*ma_sound]) -> ma_bool32`
+- `pub fun Api.ma_sound_is_playing(self, pSound: Option[*ma_sound]) -> ma_bool32`
+- `pub fun Api.ma_sound_at_end(self, pSound: Option[*ma_sound]) -> ma_bool32`
+- `pub fun Api.ma_sound_seek_to_pcm_frame(self, pSound: Option[*ma_sound], frameIndex: ma_uint64) -> ma_result`
+- `pub fun Api.ma_sound_seek_to_second(self, pSound: Option[*ma_sound], seekPointInSeconds: F32) -> ma_result`
+- `pub fun Api.ma_sound_get_cursor_in_pcm_frames(self, pSound: Option[*ma_sound], pCursor: Option[*ma_uint64]) -> ma_result`
+- `pub fun Api.ma_sound_get_length_in_pcm_frames(self, pSound: Option[*ma_sound], pLength: Option[*ma_uint64]) -> ma_result`
+- `pub fun Api.ma_sound_get_cursor_in_seconds(self, pSound: Option[*ma_sound], pCursor: Option[*F32]) -> ma_result`
+- `pub fun Api.ma_sound_get_length_in_seconds(self, pSound: Option[*ma_sound], pLength: Option[*F32]) -> ma_result`
+- `pub fun Api.ma_sound_set_fade_in_pcm_frames(self, pSound: Option[*ma_sound], volumeBeg: F32, volumeEnd: F32, fadeLengthInFrames: ma_uint64)`
+- `pub fun Api.ma_sound_set_fade_in_milliseconds(self, pSound: Option[*ma_sound], volumeBeg: F32, volumeEnd: F32, fadeLengthInMilliseconds: ma_uint64)`
+- `pub fun Api.ma_sound_set_spatialization_enabled(self, pSound: Option[*ma_sound], enabled: ma_bool32)`
+- `pub fun Api.ma_sound_is_spatialization_enabled(self, pSound: Option[*ma_sound]) -> ma_bool32`
+- `pub fun Api.ma_sound_set_pinned_listener_index(self, pSound: Option[*ma_sound], listenerIndex: ma_uint32)`
+- `pub fun Api.ma_sound_get_pinned_listener_index(self, pSound: Option[*ma_sound]) -> ma_uint32`
+- `pub fun Api.ma_sound_get_listener_index(self, pSound: Option[*ma_sound]) -> ma_uint32`
+- `pub fun Api.ma_sound_set_position(self, pSound: Option[*ma_sound], x: F32, y: F32, z: F32)`
+- `pub fun Api.ma_sound_get_position(self, pSound: Option[*ma_sound]) -> ma_vec3f`
+- `pub fun Api.ma_sound_set_direction(self, pSound: Option[*ma_sound], x: F32, y: F32, z: F32)`
+- `pub fun Api.ma_sound_get_direction(self, pSound: Option[*ma_sound]) -> ma_vec3f`
+- `pub fun Api.ma_sound_set_velocity(self, pSound: Option[*ma_sound], x: F32, y: F32, z: F32)`
+- `pub fun Api.ma_sound_get_velocity(self, pSound: Option[*ma_sound]) -> ma_vec3f`
+- `pub fun Api.ma_sound_set_attenuation_model(self, pSound: Option[*ma_sound], attenuationModel: ma_attenuation_model)`
+- `pub fun Api.ma_sound_get_attenuation_model(self, pSound: Option[*ma_sound]) -> ma_attenuation_model`
+- `pub fun Api.ma_sound_set_positioning(self, pSound: Option[*ma_sound], positioning: ma_positioning)`
+- `pub fun Api.ma_sound_get_positioning(self, pSound: Option[*ma_sound]) -> ma_positioning`
+- `pub fun Api.ma_sound_set_rolloff(self, pSound: Option[*ma_sound], rolloff: F32)`
+- `pub fun Api.ma_sound_get_rolloff(self, pSound: Option[*ma_sound]) -> F32`
+- `pub fun Api.ma_sound_set_min_gain(self, pSound: Option[*ma_sound], minGain: F32)`
+- `pub fun Api.ma_sound_get_min_gain(self, pSound: Option[*ma_sound]) -> F32`
+- `pub fun Api.ma_sound_set_max_gain(self, pSound: Option[*ma_sound], maxGain: F32)`
+- `pub fun Api.ma_sound_get_max_gain(self, pSound: Option[*ma_sound]) -> F32`
+- `pub fun Api.ma_sound_set_min_distance(self, pSound: Option[*ma_sound], minDistance: F32)`
+- `pub fun Api.ma_sound_get_min_distance(self, pSound: Option[*ma_sound]) -> F32`
+- `pub fun Api.ma_sound_set_max_distance(self, pSound: Option[*ma_sound], maxDistance: F32)`
+- `pub fun Api.ma_sound_get_max_distance(self, pSound: Option[*ma_sound]) -> F32`
+- `pub fun Api.ma_sound_set_cone(self, pSound: Option[*ma_sound], innerAngleInRadians: F32, outerAngleInRadians: F32, outerGain: F32)`
+- `pub fun Api.ma_sound_get_cone(self, pSound: Option[*ma_sound], pInnerAngleInRadians: Option[*F32], pOuterAngleInRadians: Option[*F32], pOuterGain: Option[*F32])`
+- `pub fun Api.ma_sound_set_doppler_factor(self, pSound: Option[*ma_sound], dopplerFactor: F32)`
+- `pub fun Api.ma_sound_get_doppler_factor(self, pSound: Option[*ma_sound]) -> F32`
+- `pub fun Api.ma_sound_set_directional_attenuation_factor(self, pSound: Option[*ma_sound], directionalAttenuationFactor: F32)`
+- `pub fun Api.ma_sound_get_directional_attenuation_factor(self, pSound: Option[*ma_sound]) -> F32`
+- `pub fun Api.ma_sound_set_end_callback(self, pSound: Option[*ma_sound], callback: ma_sound_end_proc, pUserData: Option[*ffi.CVoid]) -> ma_result`
 - `pub const MA_VERSION_MAJOR: I32`
 - `pub const MA_VERSION_MINOR: I32`
 - `pub const MA_VERSION_REVISION: I32`
@@ -377,121 +432,66 @@ Idiomatic high-level and low-level Lin wrappers for `miniaudio` built on `src/ra
 - `pub alias ma_stop_proc = Option[ffi.CFunc[Func(Option[*ma_device])->Unit]]`
 - `pub alias ma_engine_process_proc = Option[ffi.CFunc[Func(Option[*ffi.CVoid],Option[*F32],ma_uint64)->Unit]]`
 - `pub alias ma_sound_end_proc = Option[ffi.CFunc[Func(Option[*ffi.CVoid],Option[*ma_sound])->Unit]]`
-- `pub struct Api { /* private fields */ }` — Dynamically loaded C API function pointer table.
-- `pub fun RequireSym(handle: *ffi.CVoid, name: String) -> Result[*ffi.CVoid,LoadError]`
-- `pub fun LoadApi(overridePath: String) -> Result[^Api,LoadError]` — Loads the shared library (using cached default when `overridePath` is empty).
-- `pub fun LoadLibraryFrom(path: String) -> Result[Unit,LoadError]` — Explicitly loads the shared library from `path` and sets it as the default backend.
-- `pub fun IsAvailable() -> Bool` — Returns `true` if a usable shared library can be loaded on this machine.
-- `pub fun LoadedLibraryPath() -> String` — Returns the loaded library path, or `""` if not loaded yet.
-- `pub fun Api.Handle(self) -> *ffi.CVoid`
-- `pub fun Api.LibraryPath(self) -> String`
-- `pub fun Api.ma_version(self, pMajor: Option[*ma_uint32], pMinor: Option[*ma_uint32], pRevision: Option[*ma_uint32])`
-- `pub fun Api.ma_version_string(self) -> Option[*U8]`
-- `pub fun Api.ma_result_description(self, result: ma_result) -> Option[*U8]`
-- `pub fun Api.ma_get_bytes_per_sample(self, format: ma_format) -> ma_uint32`
-- `pub fun Api.ma_volume_linear_to_db(self, factor: F32) -> F32`
-- `pub fun Api.ma_volume_db_to_linear(self, gain: F32) -> F32`
-- `pub fun Api.ma_engine_config_init(self) -> ma_engine_config`
-- `pub fun Api.ma_engine_init(self, pConfig: Option[*ma_engine_config], pEngine: Option[*ma_engine]) -> ma_result`
-- `pub fun Api.ma_engine_uninit(self, pEngine: Option[*ma_engine])`
-- `pub fun Api.ma_engine_read_pcm_frames(self, pEngine: Option[*ma_engine], pFramesOut: Option[*ffi.CVoid], frameCount: ma_uint64, pFramesRead: Option[*ma_uint64]) -> ma_result`
-- `pub fun Api.ma_engine_start(self, pEngine: Option[*ma_engine]) -> ma_result`
-- `pub fun Api.ma_engine_stop(self, pEngine: Option[*ma_engine]) -> ma_result`
-- `pub fun Api.ma_engine_get_channels(self, pEngine: Option[*ma_engine]) -> ma_uint32`
-- `pub fun Api.ma_engine_get_sample_rate(self, pEngine: Option[*ma_engine]) -> ma_uint32`
-- `pub fun Api.ma_engine_get_time_in_pcm_frames(self, pEngine: Option[*ma_engine]) -> ma_uint64`
-- `pub fun Api.ma_engine_get_time_in_milliseconds(self, pEngine: Option[*ma_engine]) -> ma_uint64`
-- `pub fun Api.ma_engine_set_time_in_pcm_frames(self, pEngine: Option[*ma_engine], globalTime: ma_uint64) -> ma_result`
-- `pub fun Api.ma_engine_set_time_in_milliseconds(self, pEngine: Option[*ma_engine], globalTime: ma_uint64) -> ma_result`
-- `pub fun Api.ma_engine_set_volume(self, pEngine: Option[*ma_engine], volume: F32) -> ma_result`
-- `pub fun Api.ma_engine_get_volume(self, pEngine: Option[*ma_engine]) -> F32`
-- `pub fun Api.ma_engine_set_gain_db(self, pEngine: Option[*ma_engine], gainDB: F32) -> ma_result`
-- `pub fun Api.ma_engine_get_gain_db(self, pEngine: Option[*ma_engine]) -> F32`
-- `pub fun Api.ma_engine_get_listener_count(self, pEngine: Option[*ma_engine]) -> ma_uint32`
-- `pub fun Api.ma_engine_find_closest_listener(self, pEngine: Option[*ma_engine], absolutePosX: F32, absolutePosY: F32, absolutePosZ: F32) -> ma_uint32`
-- `pub fun Api.ma_engine_listener_set_position(self, pEngine: Option[*ma_engine], listenerIndex: ma_uint32, x: F32, y: F32, z: F32)`
-- `pub fun Api.ma_engine_listener_get_position(self, pEngine: Option[*ma_engine], listenerIndex: ma_uint32) -> ma_vec3f`
-- `pub fun Api.ma_engine_listener_set_direction(self, pEngine: Option[*ma_engine], listenerIndex: ma_uint32, x: F32, y: F32, z: F32)`
-- `pub fun Api.ma_engine_listener_get_direction(self, pEngine: Option[*ma_engine], listenerIndex: ma_uint32) -> ma_vec3f`
-- `pub fun Api.ma_engine_listener_set_velocity(self, pEngine: Option[*ma_engine], listenerIndex: ma_uint32, x: F32, y: F32, z: F32)`
-- `pub fun Api.ma_engine_listener_get_velocity(self, pEngine: Option[*ma_engine], listenerIndex: ma_uint32) -> ma_vec3f`
-- `pub fun Api.ma_engine_listener_set_cone(self, pEngine: Option[*ma_engine], listenerIndex: ma_uint32, innerAngleInRadians: F32, outerAngleInRadians: F32, outerGain: F32)`
-- `pub fun Api.ma_engine_listener_get_cone(self, pEngine: Option[*ma_engine], listenerIndex: ma_uint32, pInnerAngleInRadians: Option[*F32], pOuterAngleInRadians: Option[*F32], pOuterGain: Option[*F32])`
-- `pub fun Api.ma_engine_listener_set_world_up(self, pEngine: Option[*ma_engine], listenerIndex: ma_uint32, x: F32, y: F32, z: F32)`
-- `pub fun Api.ma_engine_listener_get_world_up(self, pEngine: Option[*ma_engine], listenerIndex: ma_uint32) -> ma_vec3f`
-- `pub fun Api.ma_engine_listener_set_enabled(self, pEngine: Option[*ma_engine], listenerIndex: ma_uint32, isEnabled: ma_bool32)`
-- `pub fun Api.ma_engine_listener_is_enabled(self, pEngine: Option[*ma_engine], listenerIndex: ma_uint32) -> ma_bool32`
-- `pub fun Api.ma_engine_play_sound(self, pEngine: Option[*ma_engine], pFilePath: Option[*U8], pGroup: Option[*ma_sound_group]) -> ma_result`
-- `pub fun Api.ma_sound_init_from_file(self, pEngine: Option[*ma_engine], pFilePath: Option[*U8], flags: ma_uint32, pGroup: Option[*ma_sound_group], pDoneFence: Option[*ma_fence], pSound: Option[*ma_sound]) -> ma_result`
-- `pub fun Api.ma_sound_init_copy(self, pEngine: Option[*ma_engine], pExistingSound: Option[*ma_sound], flags: ma_uint32, pGroup: Option[*ma_sound_group], pSound: Option[*ma_sound]) -> ma_result`
-- `pub fun Api.ma_sound_uninit(self, pSound: Option[*ma_sound])`
-- `pub fun Api.ma_sound_start(self, pSound: Option[*ma_sound]) -> ma_result`
-- `pub fun Api.ma_sound_stop(self, pSound: Option[*ma_sound]) -> ma_result`
-- `pub fun Api.ma_sound_stop_with_fade_in_pcm_frames(self, pSound: Option[*ma_sound], fadeLengthInFrames: ma_uint64) -> ma_result`
-- `pub fun Api.ma_sound_stop_with_fade_in_milliseconds(self, pSound: Option[*ma_sound], fadeLengthInMilliseconds: ma_uint64) -> ma_result`
-- `pub fun Api.ma_sound_reset_stop_time_and_fade(self, pSound: Option[*ma_sound])`
-- `pub fun Api.ma_sound_set_volume(self, pSound: Option[*ma_sound], volume: F32)`
-- `pub fun Api.ma_sound_get_volume(self, pSound: Option[*ma_sound]) -> F32`
-- `pub fun Api.ma_sound_set_pan(self, pSound: Option[*ma_sound], pan: F32)`
-- `pub fun Api.ma_sound_get_pan(self, pSound: Option[*ma_sound]) -> F32`
-- `pub fun Api.ma_sound_set_pan_mode(self, pSound: Option[*ma_sound], panMode: ma_pan_mode)`
-- `pub fun Api.ma_sound_get_pan_mode(self, pSound: Option[*ma_sound]) -> ma_pan_mode`
-- `pub fun Api.ma_sound_set_pitch(self, pSound: Option[*ma_sound], pitch: F32)`
-- `pub fun Api.ma_sound_get_pitch(self, pSound: Option[*ma_sound]) -> F32`
-- `pub fun Api.ma_sound_set_looping(self, pSound: Option[*ma_sound], isLooping: ma_bool32)`
-- `pub fun Api.ma_sound_is_looping(self, pSound: Option[*ma_sound]) -> ma_bool32`
-- `pub fun Api.ma_sound_is_playing(self, pSound: Option[*ma_sound]) -> ma_bool32`
-- `pub fun Api.ma_sound_at_end(self, pSound: Option[*ma_sound]) -> ma_bool32`
-- `pub fun Api.ma_sound_seek_to_pcm_frame(self, pSound: Option[*ma_sound], frameIndex: ma_uint64) -> ma_result`
-- `pub fun Api.ma_sound_seek_to_second(self, pSound: Option[*ma_sound], seekPointInSeconds: F32) -> ma_result`
-- `pub fun Api.ma_sound_get_cursor_in_pcm_frames(self, pSound: Option[*ma_sound], pCursor: Option[*ma_uint64]) -> ma_result`
-- `pub fun Api.ma_sound_get_length_in_pcm_frames(self, pSound: Option[*ma_sound], pLength: Option[*ma_uint64]) -> ma_result`
-- `pub fun Api.ma_sound_get_cursor_in_seconds(self, pSound: Option[*ma_sound], pCursor: Option[*F32]) -> ma_result`
-- `pub fun Api.ma_sound_get_length_in_seconds(self, pSound: Option[*ma_sound], pLength: Option[*F32]) -> ma_result`
-- `pub fun Api.ma_sound_set_fade_in_pcm_frames(self, pSound: Option[*ma_sound], volumeBeg: F32, volumeEnd: F32, fadeLengthInFrames: ma_uint64)`
-- `pub fun Api.ma_sound_set_fade_in_milliseconds(self, pSound: Option[*ma_sound], volumeBeg: F32, volumeEnd: F32, fadeLengthInMilliseconds: ma_uint64)`
-- `pub fun Api.ma_sound_set_spatialization_enabled(self, pSound: Option[*ma_sound], enabled: ma_bool32)`
-- `pub fun Api.ma_sound_is_spatialization_enabled(self, pSound: Option[*ma_sound]) -> ma_bool32`
-- `pub fun Api.ma_sound_set_pinned_listener_index(self, pSound: Option[*ma_sound], listenerIndex: ma_uint32)`
-- `pub fun Api.ma_sound_get_pinned_listener_index(self, pSound: Option[*ma_sound]) -> ma_uint32`
-- `pub fun Api.ma_sound_get_listener_index(self, pSound: Option[*ma_sound]) -> ma_uint32`
-- `pub fun Api.ma_sound_set_position(self, pSound: Option[*ma_sound], x: F32, y: F32, z: F32)`
-- `pub fun Api.ma_sound_get_position(self, pSound: Option[*ma_sound]) -> ma_vec3f`
-- `pub fun Api.ma_sound_set_direction(self, pSound: Option[*ma_sound], x: F32, y: F32, z: F32)`
-- `pub fun Api.ma_sound_get_direction(self, pSound: Option[*ma_sound]) -> ma_vec3f`
-- `pub fun Api.ma_sound_set_velocity(self, pSound: Option[*ma_sound], x: F32, y: F32, z: F32)`
-- `pub fun Api.ma_sound_get_velocity(self, pSound: Option[*ma_sound]) -> ma_vec3f`
-- `pub fun Api.ma_sound_set_attenuation_model(self, pSound: Option[*ma_sound], attenuationModel: ma_attenuation_model)`
-- `pub fun Api.ma_sound_get_attenuation_model(self, pSound: Option[*ma_sound]) -> ma_attenuation_model`
-- `pub fun Api.ma_sound_set_positioning(self, pSound: Option[*ma_sound], positioning: ma_positioning)`
-- `pub fun Api.ma_sound_get_positioning(self, pSound: Option[*ma_sound]) -> ma_positioning`
-- `pub fun Api.ma_sound_set_rolloff(self, pSound: Option[*ma_sound], rolloff: F32)`
-- `pub fun Api.ma_sound_get_rolloff(self, pSound: Option[*ma_sound]) -> F32`
-- `pub fun Api.ma_sound_set_min_gain(self, pSound: Option[*ma_sound], minGain: F32)`
-- `pub fun Api.ma_sound_get_min_gain(self, pSound: Option[*ma_sound]) -> F32`
-- `pub fun Api.ma_sound_set_max_gain(self, pSound: Option[*ma_sound], maxGain: F32)`
-- `pub fun Api.ma_sound_get_max_gain(self, pSound: Option[*ma_sound]) -> F32`
-- `pub fun Api.ma_sound_set_min_distance(self, pSound: Option[*ma_sound], minDistance: F32)`
-- `pub fun Api.ma_sound_get_min_distance(self, pSound: Option[*ma_sound]) -> F32`
-- `pub fun Api.ma_sound_set_max_distance(self, pSound: Option[*ma_sound], maxDistance: F32)`
-- `pub fun Api.ma_sound_get_max_distance(self, pSound: Option[*ma_sound]) -> F32`
-- `pub fun Api.ma_sound_set_cone(self, pSound: Option[*ma_sound], innerAngleInRadians: F32, outerAngleInRadians: F32, outerGain: F32)`
-- `pub fun Api.ma_sound_get_cone(self, pSound: Option[*ma_sound], pInnerAngleInRadians: Option[*F32], pOuterAngleInRadians: Option[*F32], pOuterGain: Option[*F32])`
-- `pub fun Api.ma_sound_set_doppler_factor(self, pSound: Option[*ma_sound], dopplerFactor: F32)`
-- `pub fun Api.ma_sound_get_doppler_factor(self, pSound: Option[*ma_sound]) -> F32`
-- `pub fun Api.ma_sound_set_directional_attenuation_factor(self, pSound: Option[*ma_sound], directionalAttenuationFactor: F32)`
-- `pub fun Api.ma_sound_get_directional_attenuation_factor(self, pSound: Option[*ma_sound]) -> F32`
-- `pub fun Api.ma_sound_set_end_callback(self, pSound: Option[*ma_sound], callback: ma_sound_end_proc, pUserData: Option[*ffi.CVoid]) -> ma_result`
-- `pub fun Api.ma_device_config_init(self, deviceType: ma_device_type) -> ma_device_config`
-- `pub fun Api.ma_device_init(self, pContext: Option[*ma_context], pConfig: Option[*ma_device_config], pDevice: Option[*ma_device]) -> ma_result`
-- `pub fun Api.ma_device_uninit(self, pDevice: Option[*ma_device])`
-- `pub fun Api.ma_device_start(self, pDevice: Option[*ma_device]) -> ma_result`
-- `pub fun Api.ma_device_stop(self, pDevice: Option[*ma_device]) -> ma_result`
-- `pub fun Api.ma_device_is_started(self, pDevice: Option[*ma_device]) -> ma_bool32`
-- `pub fun Api.ma_device_get_state(self, pDevice: Option[*ma_device]) -> ma_device_state`
-- `pub fun Api.ma_device_set_master_volume(self, pDevice: Option[*ma_device], volume: F32) -> ma_result`
-- `pub fun Api.ma_device_get_master_volume(self, pDevice: Option[*ma_device], pVolume: Option[*F32]) -> ma_result`
-- `pub fun Api.ma_device_set_master_volume_db(self, pDevice: Option[*ma_device], gainDB: F32) -> ma_result`
-- `pub fun Api.ma_device_get_master_volume_db(self, pDevice: Option[*ma_device], pGainDB: Option[*F32]) -> ma_result`
-- `pub fun Api.ma_device_get_name(self, pDevice: Option[*ma_device], type_: ma_device_type, pName: Option[*U8], nameCap: USize, pLengthNotIncludingNullTerminator: Option[*USize]) -> ma_result`
+- `pub struct Sound { /* private fields */ }` — High-level controllable sound instance bound to an `Engine`.
+- `pub fun Sound.Clone(self, flags: U32) -> Result[Sound,MiniaudioError]` — Creates a lightweight copy of this sound sharing its underlying data source.
+- `pub fun Sound.Close(self)` — Uninitializes and frees the sound. Idempotent.
+- `pub fun Sound.IsClosed(self) -> Bool`
+- `pub fun Sound.RawPtr(self) -> Option[*ma_sound]`
+- `pub fun Sound.Start(self) -> Result[Unit,MiniaudioError]`
+- `pub fun Sound.Stop(self) -> Result[Unit,MiniaudioError]`
+- `pub fun Sound.StopWithFadeMs(self, fadeMs: U64) -> Result[Unit,MiniaudioError]`
+- `pub fun Sound.StopWithFadeFrames(self, fadeFrames: U64) -> Result[Unit,MiniaudioError]`
+- `pub fun Sound.ResetStopTimeAndFade(self) -> Result[Unit,MiniaudioError]`
+- `pub fun Sound.SetVolume(self, volume: F32) -> Result[Unit,MiniaudioError]`
+- `pub fun Sound.Volume(self) -> Result[F32,MiniaudioError]`
+- `pub fun Sound.SetPan(self, pan: F32) -> Result[Unit,MiniaudioError]`
+- `pub fun Sound.Pan(self) -> Result[F32,MiniaudioError]`
+- `pub fun Sound.SetPanMode(self, mode: ma_pan_mode) -> Result[Unit,MiniaudioError]`
+- `pub fun Sound.PanMode(self) -> Result[ma_pan_mode,MiniaudioError]`
+- `pub fun Sound.SetPitch(self, pitch: F32) -> Result[Unit,MiniaudioError]`
+- `pub fun Sound.Pitch(self) -> Result[F32,MiniaudioError]`
+- `pub fun Sound.SetLooping(self, looping: Bool) -> Result[Unit,MiniaudioError]`
+- `pub fun Sound.IsLooping(self) -> Result[Bool,MiniaudioError]`
+- `pub fun Sound.IsPlaying(self) -> Result[Bool,MiniaudioError]`
+- `pub fun Sound.AtEnd(self) -> Result[Bool,MiniaudioError]`
+- `pub fun Sound.SeekToPcmFrame(self, frameIndex: U64) -> Result[Unit,MiniaudioError]`
+- `pub fun Sound.SeekToSecond(self, seconds: F32) -> Result[Unit,MiniaudioError]`
+- `pub fun Sound.CursorInPcmFrames(self) -> Result[U64,MiniaudioError]`
+- `pub fun Sound.LengthInPcmFrames(self) -> Result[U64,MiniaudioError]`
+- `pub fun Sound.CursorInSeconds(self) -> Result[F32,MiniaudioError]`
+- `pub fun Sound.LengthInSeconds(self) -> Result[F32,MiniaudioError]`
+- `pub fun Sound.SetFadeInMs(self, volumeBeg: F32, volumeEnd: F32, fadeMs: U64) -> Result[Unit,MiniaudioError]`
+- `pub fun Sound.SetFadeInPcmFrames(self, volumeBeg: F32, volumeEnd: F32, fadeFrames: U64) -> Result[Unit,MiniaudioError]`
+- `pub fun Sound.SetEndCallback(self, callback: SoundEndCallback, userData: Option[*ffi.CVoid]) -> Result[Unit,MiniaudioError]` — Registers a completion callback invoked from the audio thread. Callback MUST be `@NoGC`.
+- `pub fun Sound.SetSpatializationEnabled(self, enabled: Bool) -> Result[Unit,MiniaudioError]`
+- `pub fun Sound.IsSpatializationEnabled(self) -> Result[Bool,MiniaudioError]`
+- `pub fun Sound.SetPinnedListenerIndex(self, index: U32) -> Result[Unit,MiniaudioError]`
+- `pub fun Sound.PinnedListenerIndex(self) -> Result[U32,MiniaudioError]`
+- `pub fun Sound.ListenerIndex(self) -> Result[U32,MiniaudioError]`
+- `pub fun Sound.SetPosition(self, pos: Vec3) -> Result[Unit,MiniaudioError]`
+- `pub fun Sound.Position(self) -> Result[Vec3,MiniaudioError]`
+- `pub fun Sound.SetDirection(self, dir: Vec3) -> Result[Unit,MiniaudioError]`
+- `pub fun Sound.Direction(self) -> Result[Vec3,MiniaudioError]`
+- `pub fun Sound.SetVelocity(self, vel: Vec3) -> Result[Unit,MiniaudioError]`
+- `pub fun Sound.Velocity(self) -> Result[Vec3,MiniaudioError]`
+- `pub fun Sound.SetAttenuationModel(self, model: ma_attenuation_model) -> Result[Unit,MiniaudioError]`
+- `pub fun Sound.AttenuationModel(self) -> Result[ma_attenuation_model,MiniaudioError]`
+- `pub fun Sound.SetPositioning(self, positioning: ma_positioning) -> Result[Unit,MiniaudioError]`
+- `pub fun Sound.Positioning(self) -> Result[ma_positioning,MiniaudioError]`
+- `pub fun Sound.SetRolloff(self, rolloff: F32) -> Result[Unit,MiniaudioError]`
+- `pub fun Sound.Rolloff(self) -> Result[F32,MiniaudioError]`
+- `pub fun Sound.SetMinGain(self, minGain: F32) -> Result[Unit,MiniaudioError]`
+- `pub fun Sound.MinGain(self) -> Result[F32,MiniaudioError]`
+- `pub fun Sound.SetMaxGain(self, maxGain: F32) -> Result[Unit,MiniaudioError]`
+- `pub fun Sound.MaxGain(self) -> Result[F32,MiniaudioError]`
+- `pub fun Sound.SetMinDistance(self, minDistance: F32) -> Result[Unit,MiniaudioError]`
+- `pub fun Sound.MinDistance(self) -> Result[F32,MiniaudioError]`
+- `pub fun Sound.SetMaxDistance(self, maxDistance: F32) -> Result[Unit,MiniaudioError]`
+- `pub fun Sound.MaxDistance(self) -> Result[F32,MiniaudioError]`
+- `pub fun Sound.SetCone(self, cone: Cone) -> Result[Unit,MiniaudioError]`
+- `pub fun Sound.Cone(self) -> Result[Cone,MiniaudioError]`
+- `pub fun Sound.SetDopplerFactor(self, factor: F32) -> Result[Unit,MiniaudioError]`
+- `pub fun Sound.DopplerFactor(self) -> Result[F32,MiniaudioError]`
+- `pub fun Sound.SetDirectionalAttenuationFactor(self, factor: F32) -> Result[Unit,MiniaudioError]`
+- `pub fun Sound.DirectionalAttenuationFactor(self) -> Result[F32,MiniaudioError]`
 

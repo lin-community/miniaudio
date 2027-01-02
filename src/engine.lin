@@ -1,0 +1,357 @@
+// High-level audio engine configuration, mixing, sound loading, and engine controls.
+
+import core.alloc
+import core.ffi
+import std.ffi as sffi
+
+/// High-level configuration for `Engine.Init`.
+pub struct EngineConfig {
+	pub channels: U32
+	pub sampleRate: U32
+	pub listenerCount: U32
+	pub periodSizeInFrames: U32
+	pub periodSizeInMilliseconds: U32
+	pub noAutoStart: Bool
+	pub noDevice: Bool
+	/// Optional custom low-level audio callback. MUST be `@NoGC`.
+	pub dataCallback: AudioDataCallback
+	/// Optional post-mix callback fired from the audio thread. MUST be `@NoGC`.
+	pub onProcess: EngineProcessCallback
+	pub processUserData: ?*ffi.CVoid
+}
+
+def EngineConfig {
+	/// Default audio engine configuration (uses system default playback device and auto-starts).
+	pub fun Default() -> EngineConfig {
+		EngineConfig{
+			channels: 0
+			sampleRate: 0
+			listenerCount: 1
+			periodSizeInFrames: 0
+			periodSizeInMilliseconds: 0
+			noAutoStart: false
+			noDevice: false
+			dataCallback: .None
+			onProcess: .None
+			processUserData: .None
+		}
+	}
+
+	/// Headless/offline engine configuration (`noDevice = true`) suitable for offline rendering and CI tests.
+	pub fun Headless(channels: U32, sampleRate: U32) -> EngineConfig {
+		EngineConfig{
+			channels: channels
+			sampleRate: sampleRate
+			listenerCount: 1
+			periodSizeInFrames: 0
+			periodSizeInMilliseconds: 0
+			noAutoStart: false
+			noDevice: true
+			dataCallback: .None
+			onProcess: .None
+			processUserData: .None
+		}
+	}
+
+	fun ValidateFailure(self) -> Unit ! MiniaudioError {
+		if self.listenerCount == 0 || self.listenerCount > MA_ENGINE_MAX_LISTENERS as U32 {
+			return .Err(MiniaudioError.New(ERR_INVALID_ARGUMENT, "listenerCount must be between 1 and MA_ENGINE_MAX_LISTENERS"))
+		}
+		if self.channels > MA_MAX_CHANNELS as U32 {
+			return .Err(MiniaudioError.New(ERR_INVALID_ARGUMENT, "channels exceeds MA_MAX_CHANNELS"))
+		}
+		if self.noDevice && self.channels == 0 {
+			return .Err(MiniaudioError.New(ERR_INVALID_ARGUMENT, "noDevice engine requires explicit non-zero channels"))
+		}
+		.Err(MiniaudioError.New(ERR_INVALID_ARGUMENT, "noDevice engine requires explicit non-zero sampleRate"))
+	}
+
+	/// Validates configuration fields before calling into native miniaudio.
+	pub fun Validate(self) -> Unit ! MiniaudioError {
+		let listenersOk = self.listenerCount > 0 && self.listenerCount <= MA_ENGINE_MAX_LISTENERS as U32
+		let channelsOk = self.channels <= MA_MAX_CHANNELS as U32
+		let headlessOk = !self.noDevice || (self.channels > 0 && self.sampleRate > 0)
+		if listenersOk && channelsOk && headlessOk {
+			return .Ok(.())
+		}
+		self.ValidateFailure()
+	}
+}
+
+struct EngineState {
+	api: ^Api
+	ptr: ?*ma_engine
+	closed: Bool
+}
+
+/// High-level miniaudio audio engine supporting mixing, sounds, and 3D spatialization.
+///
+/// Use `defer engine.Close()` to guarantee deterministic cleanup.
+pub struct Engine {
+	state: ^EngineState
+}
+
+def Engine {
+	/// Initializes an engine with default settings (system playback device).
+	pub fun InitDefault() -> Engine ! MiniaudioError {
+		Engine.Init(EngineConfig.Default())
+	}
+
+	/// Initializes an engine with the given configuration using default library resolution.
+	pub fun Init(config: EngineConfig) -> Engine ! MiniaudioError {
+		Engine.InitWithLib(config, "")
+	}
+
+	/// Initializes an engine with an explicit shared library path override.
+	pub fun InitWithLib(config: EngineConfig, libPath: String) -> Engine ! MiniaudioError {
+		try config.Validate()
+		let api = try LoadMiniaudioApi(libPath)
+		try CheckOpaqueAbiVersion(api, "ma_engine_init")
+
+		var rawCfg = api.ma_engine_config_init()
+		rawCfg.listenerCount = config.listenerCount
+		rawCfg.channels = config.channels
+		rawCfg.sampleRate = config.sampleRate
+		rawCfg.periodSizeInFrames = config.periodSizeInFrames
+		rawCfg.periodSizeInMilliseconds = config.periodSizeInMilliseconds
+		rawCfg.noAutoStart = if config.noAutoStart {
+			MA_TRUE as U32
+		} else {
+			MA_FALSE as U32
+		}
+		rawCfg.noDevice = if config.noDevice {
+			MA_TRUE as U32
+		} else {
+			MA_FALSE as U32
+		}
+		rawCfg.dataCallback = config.dataCallback
+		rawCfg.onProcess = config.onProcess
+		rawCfg.pProcessUserData = config.processUserData
+
+		let storage = try AllocZeroed(ENGINE_STORAGE_BYTES)
+		let enginePtr = storage as *ma_engine
+		// SAFETY: stack local remains alive and exclusively referenced for the duration of this synchronous FFI call.
+		let res = api.ma_engine_init(.Some(unsafe &rawCfg), .Some(enginePtr))
+		if res != MA_SUCCESS {
+			// SAFETY: pointer was allocated by ToCString/TryAlloc and is freed once after C consumers finish.
+			unsafe alloc.Free(storage)
+			try CheckResult(api, res, "ma_engine_init")
+		}
+
+		.Ok(Engine{
+			state: box EngineState{ api: api; ptr: .Some(enginePtr); closed: false }
+		})
+	}
+
+	fun RequirePtr(self) -> *ma_engine ! MiniaudioError {
+		if self.state.closed {
+			return .Err(MiniaudioError.New(ERR_HANDLE_CLOSED, "engine is already closed"))
+		}
+		match self.state.ptr {
+			.Some(p) => .Ok(p)
+			.None => .Err(MiniaudioError.New(ERR_HANDLE_CLOSED, "engine handle is null"))
+		}
+	}
+
+	/// Uninitializes and frees the engine. Idempotent and safe to call multiple times.
+	pub fun Close(self) {
+		if self.state.closed {
+			return
+		}
+		// Mark closed before uninitializing the engine so extant Sounds observe
+		// the closed state and never dereference the engine while it is torn down
+		// or after its native storage has been freed.
+		self.state.closed = true
+		match self.state.ptr {
+			.Some(p) => {
+				self.state.api.ma_engine_uninit(.Some(p))
+				// SAFETY: pointer was allocated by ToCString/TryAlloc and is freed once after C consumers finish.
+				unsafe alloc.Free(p as *ffi.CVoid)
+			}
+			.None => {}
+		}
+		self.state.ptr = .None
+	}
+
+	pub fun IsClosed(self) -> Bool {
+		self.state.closed
+	}
+
+	pub fun RawPtr(self) -> ?*ma_engine {
+		if self.state.closed {
+			return .None
+		}
+		self.state.ptr
+	}
+
+	pub fun Start(self) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		CheckResult(self.state.api, self.state.api.ma_engine_start(.Some(p)), "ma_engine_start")
+	}
+
+	pub fun Stop(self) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		CheckResult(self.state.api, self.state.api.ma_engine_stop(.Some(p)), "ma_engine_stop")
+	}
+
+	pub fun Channels(self) -> U32 ! MiniaudioError {
+		let p = try self.RequirePtr()
+		.Ok(self.state.api.ma_engine_get_channels(.Some(p)))
+	}
+
+	pub fun SampleRate(self) -> U32 ! MiniaudioError {
+		let p = try self.RequirePtr()
+		.Ok(self.state.api.ma_engine_get_sample_rate(.Some(p)))
+	}
+
+	pub fun TimeInPcmFrames(self) -> U64 ! MiniaudioError {
+		let p = try self.RequirePtr()
+		.Ok(self.state.api.ma_engine_get_time_in_pcm_frames(.Some(p)))
+	}
+
+	pub fun TimeInMilliseconds(self) -> U64 ! MiniaudioError {
+		let p = try self.RequirePtr()
+		.Ok(self.state.api.ma_engine_get_time_in_milliseconds(.Some(p)))
+	}
+
+	pub fun SetTimeInPcmFrames(self, frames: U64) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		CheckResult(
+			self.state.api,
+			self.state.api.ma_engine_set_time_in_pcm_frames(.Some(p), frames),
+			"ma_engine_set_time_in_pcm_frames",
+		)
+	}
+
+	pub fun SetTimeInMilliseconds(self, ms: U64) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		CheckResult(
+			self.state.api,
+			self.state.api.ma_engine_set_time_in_milliseconds(.Some(p), ms),
+			"ma_engine_set_time_in_milliseconds",
+		)
+	}
+
+	pub fun SetVolume(self, volume: F32) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		CheckResult(self.state.api, self.state.api.ma_engine_set_volume(.Some(p), volume), "ma_engine_set_volume")
+	}
+
+	pub fun Volume(self) -> F32 ! MiniaudioError {
+		let p = try self.RequirePtr()
+		.Ok(self.state.api.ma_engine_get_volume(.Some(p)))
+	}
+
+	pub fun SetGainDb(self, gainDb: F32) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		CheckResult(self.state.api, self.state.api.ma_engine_set_gain_db(.Some(p), gainDb), "ma_engine_set_gain_db")
+	}
+
+	pub fun GainDb(self) -> F32 ! MiniaudioError {
+		let p = try self.RequirePtr()
+		.Ok(self.state.api.ma_engine_get_gain_db(.Some(p)))
+	}
+
+	/// Reads interleaved `F32` PCM frames from the engine (intended for `noDevice = true` offline mixing).
+	pub fun ReadPcmFramesF32(self, frameCount: U64) -> List[F32] ! MiniaudioError {
+		let p = try self.RequirePtr()
+		let out: List[F32] = []
+		if frameCount == 0 {
+			return .Ok(out)
+		}
+
+		let channels = self.state.api.ma_engine_get_channels(.Some(p))
+		if channels == 0 {
+			return .Err(MiniaudioError.New(ERR_INVALID_ARGUMENT, "engine reported 0 channels"))
+		}
+
+		if frameCount > 1152921504606846975 {
+			return .Err(MiniaudioError.New(ERR_INVALID_ARGUMENT, "frameCount too large"))
+		}
+		let totalSamples = frameCount as I64 * channels as I64
+		if totalSamples > 1152921504606846975 {
+			return .Err(MiniaudioError.New(ERR_INVALID_ARGUMENT, "frameCount * channels too large"))
+		}
+		let bufBytes = totalSamples * 4
+		let rawBuf = try AllocZeroed(bufBytes)
+		defer {
+			// SAFETY: pointer was allocated by ToCString/TryAlloc and is freed once after C consumers finish.
+			unsafe alloc.Free(rawBuf)
+		}
+
+		var framesRead: ma_uint64 = 0
+		// SAFETY: stack local remains alive and exclusively referenced for the duration of this synchronous FFI call.
+		try CheckResult(
+			self.state.api,
+			self.state.api.ma_engine_read_pcm_frames(.Some(p), .Some(rawBuf), frameCount, .Some(unsafe &framesRead)),
+			"ma_engine_read_pcm_frames",
+		)
+
+		let sampleCount = framesRead as I64 * channels as I64
+		let f32Ptr = rawBuf as *F32
+		var i: I64 = 0
+		for i < sampleCount {
+			// SAFETY: pointer is non-null and indexed strictly within validated native buffer bounds.
+			out.Push(unsafe f32Ptr[i])
+			i += 1
+		}
+		.Ok(out)
+	}
+
+	/// Fires and forgets a sound file playback on the engine.
+	pub fun PlaySound(self, filePath: String) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		if filePath.Len() == 0 {
+			return .Err(MiniaudioError.New(ERR_INVALID_ARGUMENT, "filePath cannot be empty"))
+		}
+		// SAFETY: allocates a NUL-terminated C string owned by this scope and released via defer alloc.Free.
+		let cpath = match unsafe sffi.ToCString(filePath) {
+			.Some(cp) => cp
+			.None => return .Err(MiniaudioError.New(ERR_INVALID_ARGUMENT, "filePath contains an interior NUL byte or allocation failed"))
+		}
+		defer {
+			// SAFETY: pointer was allocated by ToCString/TryAlloc and is freed once after C consumers finish.
+			unsafe alloc.Free(cpath as *ffi.CVoid)
+		}
+		CheckResult(
+			self.state.api,
+			self.state.api.ma_engine_play_sound(.Some(p), .Some(cpath), .None),
+			"ma_engine_play_sound",
+		)
+	}
+
+	/// Loads a controllable `Sound` from a file path with `MA_SOUND_FLAG_*` flags.
+	pub fun LoadSound(self, filePath: String, flags: U32) -> Sound ! MiniaudioError {
+		let p = try self.RequirePtr()
+		if filePath.Len() == 0 {
+			return .Err(MiniaudioError.New(ERR_INVALID_ARGUMENT, "filePath cannot be empty"))
+		}
+		// SAFETY: allocates a NUL-terminated C string owned by this scope and released via defer alloc.Free.
+		let cpath = match unsafe sffi.ToCString(filePath) {
+			.Some(cp) => cp
+			.None => return .Err(MiniaudioError.New(ERR_INVALID_ARGUMENT, "filePath contains an interior NUL byte or allocation failed"))
+		}
+		defer {
+			// SAFETY: pointer was allocated by ToCString/TryAlloc and is freed once after C consumers finish.
+			unsafe alloc.Free(cpath as *ffi.CVoid)
+		}
+
+		let storage = try AllocZeroed(SOUND_STORAGE_BYTES)
+		let soundPtr = storage as *ma_sound
+		let res = self.state.api.ma_sound_init_from_file(.Some(p), .Some(cpath), flags, .None, .None, .Some(soundPtr))
+		if res != MA_SUCCESS {
+			// SAFETY: pointer was allocated by ToCString/TryAlloc and is freed once after C consumers finish.
+			unsafe alloc.Free(storage)
+			try CheckResult(self.state.api, res, "ma_sound_init_from_file")
+		}
+
+		.Ok(Sound{
+			state: box SoundState{
+				api: self.state.api
+				engineState: self.state
+				ptr: .Some(soundPtr)
+				closed: false
+			}
+		})
+	}
+}

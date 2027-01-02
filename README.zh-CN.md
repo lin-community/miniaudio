@@ -2,15 +2,15 @@
 
 [English](README.md) | 简体中文
 
-[miniaudio](https://miniaud.io/)（`v0.11.26`）C API 动态 FFI 绑定与惯用 Lin 封装库，覆盖高阶音频引擎/声音播放、3D 空间化与低阶音频设备 I/O。要求 Lin `>=0.22.0`，依赖 `lin-community/dynload`（`>=0.1.5`）。
+[miniaudio](https://miniaud.io/)（`v0.11.26`）C API 动态 FFI 绑定与惯用 Lin 封装库，覆盖高阶音频引擎/声音播放、3D 空间化与低阶音频设备 I/O。要求 Lin `>=0.22.0`（已在 `Lin 0.22.0` 验证），依赖 `lin-community/dynload`（`>=0.1.7`）。
 
-底层绑定（`src/raw.lin`）由 `bindgen --mode dynamic` 从 `headers/miniaudio_api.h`（整理自官方归档 `headers/miniaudio.h` v0.11.26）生成，基于 `core.ffi` C ABI 类型、`core.alloc`、`dynload` 与 `LoadLibraryA`/`dlopen` 运行时加载，无编译期 C 工具链依赖。
+底层绑定（`src/raw_types.lin`、`src/raw.lin`、`src/raw_api.lin`、`src/raw_engine_api.lin`、`src/raw_sound_api.lin`、`src/raw_device_api.lin`）源自 `bindgen --mode dynamic` 对 `headers/miniaudio_api.h`（整理自官方归档 `headers/miniaudio.h` v0.11.26）的生成结果，基于 `core.ffi` C ABI 类型、`core.alloc`、`dynload` 与 `LoadLibraryA`/`dlopen` 运行时加载，无编译期 C 工具链依赖。
 
 ## 安装
 
 ```toml
 [dependencies]
-"lin-community/miniaudio" = "0.1.3"
+"lin-community/miniaudio" = "0.1.6"
 ```
 
 ## 特性
@@ -199,14 +199,28 @@ bindgen --mode dynamic \
 
 - `LIN_MINIAUDIO_LIB`：可选，显式指定 `miniaudio` 动态库路径（优先于平台默认探测路径）。
 
+## 基准测试（`0.1.6`，Lin 0.22.0）
+
+通过 `lin bench --opt speed --time 100ms --samples 3 .`（`aarch64-macos`）实测：
+
+| 基准项 | 中位数 | B/op | allocs/op |
+| :--- | ---: | ---: | ---: |
+| `BenchBytesPerFrameF32Stereo` | 5.3 ns | 0 B | 0 |
+| `BenchEngineConfigValidateHeadless` | 11.3 ns | 0 B | 0 |
+| `BenchResolveLibraryCandidatesMacOS` | 303.9 ns | 113 B | 2 |
+| `BenchResultNameLookup` | 5.2 ns | 0 B | 0 |
+
 ## 开发与测试
 
 无需原生动态库或音频硬件即可运行全部离线单元测试；当 `LIN_MINIAUDIO_LIB` 指向已编译的 `miniaudio` 动态库时，端到端无头音频引擎、WAV 播放/空间化与 `@NoGC` 回调测试会自动运行：
 
 ```bash
 lin fmt --check .
-lin check --deny-warnings .
+lin check --deny-warnings --include-tests .
 lin test --no-cache -v .
+lin test --no-cache --opt speed -v .
+lin test --no-cache --race .
+lin test --no-cache --ubsan .
 ```
 
 ## 许可证

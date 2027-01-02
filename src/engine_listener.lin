@@ -1,0 +1,100 @@
+// Listener 3D spatialization controls for `Engine`.
+
+def Engine {
+	pub fun ListenerCount(self) -> U32 ! MiniaudioError {
+		let p = try self.RequirePtr()
+		.Ok(self.state.api.ma_engine_get_listener_count(.Some(p)))
+	}
+
+	pub fun FindClosestListener(self, pos: Vec3) -> U32 ! MiniaudioError {
+		let p = try self.RequirePtr()
+		.Ok(self.state.api.ma_engine_find_closest_listener(.Some(p), pos.x, pos.y, pos.z))
+	}
+
+	pub fun SetListenerPosition(self, index: U32, pos: Vec3) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		self.state.api.ma_engine_listener_set_position(.Some(p), index, pos.x, pos.y, pos.z)
+		.Ok(.())
+	}
+
+	pub fun ListenerPosition(self, index: U32) -> Vec3 ! MiniaudioError {
+		let p = try self.RequirePtr()
+		.Ok(Vec3.FromRaw(self.state.api.ma_engine_listener_get_position(.Some(p), index)))
+	}
+
+	pub fun SetListenerDirection(self, index: U32, dir: Vec3) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		self.state.api.ma_engine_listener_set_direction(.Some(p), index, dir.x, dir.y, dir.z)
+		.Ok(.())
+	}
+
+	pub fun ListenerDirection(self, index: U32) -> Vec3 ! MiniaudioError {
+		let p = try self.RequirePtr()
+		.Ok(Vec3.FromRaw(self.state.api.ma_engine_listener_get_direction(.Some(p), index)))
+	}
+
+	pub fun SetListenerVelocity(self, index: U32, vel: Vec3) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		self.state.api.ma_engine_listener_set_velocity(.Some(p), index, vel.x, vel.y, vel.z)
+		.Ok(.())
+	}
+
+	pub fun ListenerVelocity(self, index: U32) -> Vec3 ! MiniaudioError {
+		let p = try self.RequirePtr()
+		.Ok(Vec3.FromRaw(self.state.api.ma_engine_listener_get_velocity(.Some(p), index)))
+	}
+
+	pub fun SetListenerCone(self, index: U32, cone: Cone) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		self.state.api.ma_engine_listener_set_cone(
+			.Some(p),
+			index,
+			cone.innerAngleRad,
+			cone.outerAngleRad,
+			cone.outerGain,
+		)
+		.Ok(.())
+	}
+
+	pub fun ListenerCone(self, index: U32) -> Cone ! MiniaudioError {
+		let p = try self.RequirePtr()
+		var inner: F32 = 0.0
+		var outer: F32 = 0.0
+		var gain: F32 = 0.0
+		// SAFETY: inner/outer/gain are valid local stack slots alive for ma_engine_listener_get_cone.
+		let innerPtr = unsafe &inner
+		// SAFETY: outer is a valid local stack slot alive for ma_engine_listener_get_cone.
+		let outerPtr = unsafe &outer
+		// SAFETY: gain is a valid local stack slot alive for ma_engine_listener_get_cone.
+		let gainPtr = unsafe &gain
+		self.state.api.ma_engine_listener_get_cone(.Some(p), index, .Some(innerPtr), .Some(outerPtr), .Some(gainPtr))
+		.Ok(Cone.New(inner, outer, gain))
+	}
+
+	pub fun SetListenerWorldUp(self, index: U32, up: Vec3) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		self.state.api.ma_engine_listener_set_world_up(.Some(p), index, up.x, up.y, up.z)
+		.Ok(.())
+	}
+
+	pub fun ListenerWorldUp(self, index: U32) -> Vec3 ! MiniaudioError {
+		let p = try self.RequirePtr()
+		.Ok(Vec3.FromRaw(self.state.api.ma_engine_listener_get_world_up(.Some(p), index)))
+	}
+
+	pub fun SetListenerEnabled(self, index: U32, enabled: Bool) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		let flag = if enabled {
+			MA_TRUE as U32
+		} else {
+			MA_FALSE as U32
+		}
+		self.state.api.ma_engine_listener_set_enabled(.Some(p), index, flag)
+		.Ok(.())
+	}
+
+	pub fun IsListenerEnabled(self, index: U32) -> Bool ! MiniaudioError {
+		let p = try self.RequirePtr()
+		.Ok(self.state.api.ma_engine_listener_is_enabled(.Some(p), index) != 0)
+	}
+}

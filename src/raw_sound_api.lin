@@ -1,0 +1,417 @@
+// Raw `Api` sound playback and spatialization C FFI dispatch methods.
+
+import core.ffi
+
+def Api {
+	pub fun ma_sound_init_from_file(
+		self,
+		pEngine: ?*ma_engine,
+		pFilePath: ?*U8,
+		flags: ma_uint32,
+		pGroup: ?*ma_sound_group,
+		pDoneFence: ?*ma_fence,
+		pSound: ?*ma_sound,
+	) -> ma_result {
+		let f = self.maSoundInitFromFile
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pEngine, pFilePath, flags, pGroup, pDoneFence, pSound)
+	}
+
+	pub fun ma_sound_init_copy(
+		self,
+		pEngine: ?*ma_engine,
+		pExistingSound: ?*ma_sound,
+		flags: ma_uint32,
+		pGroup: ?*ma_sound_group,
+		pSound: ?*ma_sound,
+	) -> ma_result {
+		let f = self.maSoundInitCopy
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pEngine, pExistingSound, flags, pGroup, pSound)
+	}
+
+	pub fun ma_sound_uninit(self, pSound: ?*ma_sound) {
+		let f = self.maSoundUninit
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pSound)
+	}
+
+	pub fun ma_sound_start(self, pSound: ?*ma_sound) -> ma_result {
+		let f = self.maSoundStart
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pSound)
+	}
+
+	pub fun ma_sound_stop(self, pSound: ?*ma_sound) -> ma_result {
+		let f = self.maSoundStop
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pSound)
+	}
+
+	pub fun ma_sound_stop_with_fade_in_pcm_frames(
+		self,
+		pSound: ?*ma_sound,
+		fadeLengthInFrames: ma_uint64,
+	) -> ma_result {
+		let f = self.maSoundStopWithFadeInPcmFrames
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pSound, fadeLengthInFrames)
+	}
+
+	pub fun ma_sound_stop_with_fade_in_milliseconds(
+		self,
+		pSound: ?*ma_sound,
+		fadeLengthInMilliseconds: ma_uint64,
+	) -> ma_result {
+		let f = self.maSoundStopWithFadeInMilliseconds
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pSound, fadeLengthInMilliseconds)
+	}
+
+	pub fun ma_sound_reset_stop_time_and_fade(self, pSound: ?*ma_sound) {
+		let f = self.maSoundResetStopTimeAndFade
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pSound)
+	}
+
+	pub fun ma_sound_set_volume(self, pSound: ?*ma_sound, volume: F32) {
+		let f = self.maSoundSetVolume
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pSound, volume)
+	}
+
+	pub fun ma_sound_get_volume(self, pSound: ?*ma_sound) -> F32 {
+		let f = self.maSoundGetVolume
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pSound)
+	}
+
+	pub fun ma_sound_set_pan(self, pSound: ?*ma_sound, pan: F32) {
+		let f = self.maSoundSetPan
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pSound, pan)
+	}
+
+	pub fun ma_sound_get_pan(self, pSound: ?*ma_sound) -> F32 {
+		let f = self.maSoundGetPan
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pSound)
+	}
+
+	pub fun ma_sound_set_pan_mode(self, pSound: ?*ma_sound, panMode: ma_pan_mode) {
+		let f = self.maSoundSetPanMode
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pSound, panMode)
+	}
+
+	pub fun ma_sound_get_pan_mode(self, pSound: ?*ma_sound) -> ma_pan_mode {
+		let f = self.maSoundGetPanMode
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pSound)
+	}
+
+	pub fun ma_sound_set_pitch(self, pSound: ?*ma_sound, pitch: F32) {
+		let f = self.maSoundSetPitch
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pSound, pitch)
+	}
+
+	pub fun ma_sound_get_pitch(self, pSound: ?*ma_sound) -> F32 {
+		let f = self.maSoundGetPitch
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pSound)
+	}
+
+	pub fun ma_sound_set_looping(self, pSound: ?*ma_sound, isLooping: ma_bool32) {
+		let f = self.maSoundSetLooping
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pSound, isLooping)
+	}
+
+	pub fun ma_sound_is_looping(self, pSound: ?*ma_sound) -> ma_bool32 {
+		let f = self.maSoundIsLooping
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pSound)
+	}
+
+	pub fun ma_sound_is_playing(self, pSound: ?*ma_sound) -> ma_bool32 {
+		let f = self.maSoundIsPlaying
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pSound)
+	}
+
+	pub fun ma_sound_at_end(self, pSound: ?*ma_sound) -> ma_bool32 {
+		let f = self.maSoundAtEnd
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pSound)
+	}
+
+	pub fun ma_sound_seek_to_pcm_frame(self, pSound: ?*ma_sound, frameIndex: ma_uint64) -> ma_result {
+		let f = self.maSoundSeekToPcmFrame
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pSound, frameIndex)
+	}
+
+	pub fun ma_sound_seek_to_second(self, pSound: ?*ma_sound, seekPointInSeconds: F32) -> ma_result {
+		let f = self.maSoundSeekToSecond
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pSound, seekPointInSeconds)
+	}
+
+	pub fun ma_sound_get_cursor_in_pcm_frames(self, pSound: ?*ma_sound, pCursor: ?*ma_uint64) -> ma_result {
+		let f = self.maSoundGetCursorInPcmFrames
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pSound, pCursor)
+	}
+
+	pub fun ma_sound_get_length_in_pcm_frames(self, pSound: ?*ma_sound, pLength: ?*ma_uint64) -> ma_result {
+		let f = self.maSoundGetLengthInPcmFrames
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pSound, pLength)
+	}
+
+	pub fun ma_sound_get_cursor_in_seconds(self, pSound: ?*ma_sound, pCursor: ?*F32) -> ma_result {
+		let f = self.maSoundGetCursorInSeconds
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pSound, pCursor)
+	}
+
+	pub fun ma_sound_get_length_in_seconds(self, pSound: ?*ma_sound, pLength: ?*F32) -> ma_result {
+		let f = self.maSoundGetLengthInSeconds
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pSound, pLength)
+	}
+
+	pub fun ma_sound_set_fade_in_pcm_frames(
+		self,
+		pSound: ?*ma_sound,
+		volumeBeg: F32,
+		volumeEnd: F32,
+		fadeLengthInFrames: ma_uint64,
+	) {
+		let f = self.maSoundSetFadeInPcmFrames
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pSound, volumeBeg, volumeEnd, fadeLengthInFrames)
+	}
+
+	pub fun ma_sound_set_fade_in_milliseconds(
+		self,
+		pSound: ?*ma_sound,
+		volumeBeg: F32,
+		volumeEnd: F32,
+		fadeLengthInMilliseconds: ma_uint64,
+	) {
+		let f = self.maSoundSetFadeInMilliseconds
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pSound, volumeBeg, volumeEnd, fadeLengthInMilliseconds)
+	}
+
+	pub fun ma_sound_set_spatialization_enabled(self, pSound: ?*ma_sound, enabled: ma_bool32) {
+		let f = self.maSoundSetSpatializationEnabled
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pSound, enabled)
+	}
+
+	pub fun ma_sound_is_spatialization_enabled(self, pSound: ?*ma_sound) -> ma_bool32 {
+		let f = self.maSoundIsSpatializationEnabled
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pSound)
+	}
+
+	pub fun ma_sound_set_pinned_listener_index(self, pSound: ?*ma_sound, listenerIndex: ma_uint32) {
+		let f = self.maSoundSetPinnedListenerIndex
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pSound, listenerIndex)
+	}
+
+	pub fun ma_sound_get_pinned_listener_index(self, pSound: ?*ma_sound) -> ma_uint32 {
+		let f = self.maSoundGetPinnedListenerIndex
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pSound)
+	}
+
+	pub fun ma_sound_get_listener_index(self, pSound: ?*ma_sound) -> ma_uint32 {
+		let f = self.maSoundGetListenerIndex
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pSound)
+	}
+
+	pub fun ma_sound_set_position(self, pSound: ?*ma_sound, x: F32, y: F32, z: F32) {
+		let f = self.maSoundSetPosition
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pSound, x, y, z)
+	}
+
+	pub fun ma_sound_get_position(self, pSound: ?*ma_sound) -> ma_vec3f {
+		let f = self.maSoundGetPosition
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pSound)
+	}
+
+	pub fun ma_sound_set_direction(self, pSound: ?*ma_sound, x: F32, y: F32, z: F32) {
+		let f = self.maSoundSetDirection
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pSound, x, y, z)
+	}
+
+	pub fun ma_sound_get_direction(self, pSound: ?*ma_sound) -> ma_vec3f {
+		let f = self.maSoundGetDirection
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pSound)
+	}
+
+	pub fun ma_sound_set_velocity(self, pSound: ?*ma_sound, x: F32, y: F32, z: F32) {
+		let f = self.maSoundSetVelocity
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pSound, x, y, z)
+	}
+
+	pub fun ma_sound_get_velocity(self, pSound: ?*ma_sound) -> ma_vec3f {
+		let f = self.maSoundGetVelocity
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pSound)
+	}
+
+	pub fun ma_sound_set_attenuation_model(self, pSound: ?*ma_sound, attenuationModel: ma_attenuation_model) {
+		let f = self.maSoundSetAttenuationModel
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pSound, attenuationModel)
+	}
+
+	pub fun ma_sound_get_attenuation_model(self, pSound: ?*ma_sound) -> ma_attenuation_model {
+		let f = self.maSoundGetAttenuationModel
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pSound)
+	}
+
+	pub fun ma_sound_set_positioning(self, pSound: ?*ma_sound, positioning: ma_positioning) {
+		let f = self.maSoundSetPositioning
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pSound, positioning)
+	}
+
+	pub fun ma_sound_get_positioning(self, pSound: ?*ma_sound) -> ma_positioning {
+		let f = self.maSoundGetPositioning
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pSound)
+	}
+
+	pub fun ma_sound_set_rolloff(self, pSound: ?*ma_sound, rolloff: F32) {
+		let f = self.maSoundSetRolloff
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pSound, rolloff)
+	}
+
+	pub fun ma_sound_get_rolloff(self, pSound: ?*ma_sound) -> F32 {
+		let f = self.maSoundGetRolloff
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pSound)
+	}
+
+	pub fun ma_sound_set_min_gain(self, pSound: ?*ma_sound, minGain: F32) {
+		let f = self.maSoundSetMinGain
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pSound, minGain)
+	}
+
+	pub fun ma_sound_get_min_gain(self, pSound: ?*ma_sound) -> F32 {
+		let f = self.maSoundGetMinGain
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pSound)
+	}
+
+	pub fun ma_sound_set_max_gain(self, pSound: ?*ma_sound, maxGain: F32) {
+		let f = self.maSoundSetMaxGain
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pSound, maxGain)
+	}
+
+	pub fun ma_sound_get_max_gain(self, pSound: ?*ma_sound) -> F32 {
+		let f = self.maSoundGetMaxGain
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pSound)
+	}
+
+	pub fun ma_sound_set_min_distance(self, pSound: ?*ma_sound, minDistance: F32) {
+		let f = self.maSoundSetMinDistance
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pSound, minDistance)
+	}
+
+	pub fun ma_sound_get_min_distance(self, pSound: ?*ma_sound) -> F32 {
+		let f = self.maSoundGetMinDistance
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pSound)
+	}
+
+	pub fun ma_sound_set_max_distance(self, pSound: ?*ma_sound, maxDistance: F32) {
+		let f = self.maSoundSetMaxDistance
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pSound, maxDistance)
+	}
+
+	pub fun ma_sound_get_max_distance(self, pSound: ?*ma_sound) -> F32 {
+		let f = self.maSoundGetMaxDistance
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pSound)
+	}
+
+	pub fun ma_sound_set_cone(
+		self,
+		pSound: ?*ma_sound,
+		innerAngleInRadians: F32,
+		outerAngleInRadians: F32,
+		outerGain: F32,
+	) {
+		let f = self.maSoundSetCone
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pSound, innerAngleInRadians, outerAngleInRadians, outerGain)
+	}
+
+	pub fun ma_sound_get_cone(
+		self,
+		pSound: ?*ma_sound,
+		pInnerAngleInRadians: ?*F32,
+		pOuterAngleInRadians: ?*F32,
+		pOuterGain: ?*F32,
+	) {
+		let f = self.maSoundGetCone
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pSound, pInnerAngleInRadians, pOuterAngleInRadians, pOuterGain)
+	}
+
+	pub fun ma_sound_set_doppler_factor(self, pSound: ?*ma_sound, dopplerFactor: F32) {
+		let f = self.maSoundSetDopplerFactor
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pSound, dopplerFactor)
+	}
+
+	pub fun ma_sound_get_doppler_factor(self, pSound: ?*ma_sound) -> F32 {
+		let f = self.maSoundGetDopplerFactor
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pSound)
+	}
+
+	pub fun ma_sound_set_directional_attenuation_factor(self, pSound: ?*ma_sound, directionalAttenuationFactor: F32) {
+		let f = self.maSoundSetDirectionalAttenuationFactor
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pSound, directionalAttenuationFactor)
+	}
+
+	pub fun ma_sound_get_directional_attenuation_factor(self, pSound: ?*ma_sound) -> F32 {
+		let f = self.maSoundGetDirectionalAttenuationFactor
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pSound)
+	}
+
+	pub fun ma_sound_set_end_callback(
+		self,
+		pSound: ?*ma_sound,
+		callback: ma_sound_end_proc,
+		pUserData: ?*ffi.CVoid,
+	) -> ma_result {
+		let f = self.maSoundSetEndCallback
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pSound, callback, pUserData)
+	}
+}

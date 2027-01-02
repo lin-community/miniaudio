@@ -1,0 +1,348 @@
+// Dynamically loaded `miniaudio` C API function pointer table and symbol binding loader.
+
+import core.ffi
+import dynload
+
+/// Dynamically loaded C API function pointer table.
+pub struct Api {
+	handle: *ffi.CVoid
+	path: String
+	maVersion: ffi.CFunc[(?*ma_uint32, ?*ma_uint32, ?*ma_uint32) -> Unit]
+	maVersionString: ffi.CFunc[() -> ?*U8]
+	maResultDescription: ffi.CFunc[(ma_result) -> ?*U8]
+	maGetBytesPerSample: ffi.CFunc[(ma_format) -> ma_uint32]
+	maVolumeLinearToDb: ffi.CFunc[(F32) -> F32]
+	maVolumeDbToLinear: ffi.CFunc[(F32) -> F32]
+	maEngineConfigInit: ffi.CFunc[() -> ma_engine_config]
+	maEngineInit: ffi.CFunc[(?*ma_engine_config, ?*ma_engine) -> ma_result]
+	maEngineUninit: ffi.CFunc[(?*ma_engine) -> Unit]
+	maEngineReadPcmFrames: ffi.CFunc[(?*ma_engine, ?*ffi.CVoid, ma_uint64, ?*ma_uint64) -> ma_result]
+	maEngineStart: ffi.CFunc[(?*ma_engine) -> ma_result]
+	maEngineStop: ffi.CFunc[(?*ma_engine) -> ma_result]
+	maEngineGetChannels: ffi.CFunc[(?*ma_engine) -> ma_uint32]
+	maEngineGetSampleRate: ffi.CFunc[(?*ma_engine) -> ma_uint32]
+	maEngineGetTimeInPcmFrames: ffi.CFunc[(?*ma_engine) -> ma_uint64]
+	maEngineGetTimeInMilliseconds: ffi.CFunc[(?*ma_engine) -> ma_uint64]
+	maEngineSetTimeInPcmFrames: ffi.CFunc[(?*ma_engine, ma_uint64) -> ma_result]
+	maEngineSetTimeInMilliseconds: ffi.CFunc[(?*ma_engine, ma_uint64) -> ma_result]
+	maEngineSetVolume: ffi.CFunc[(?*ma_engine, F32) -> ma_result]
+	maEngineGetVolume: ffi.CFunc[(?*ma_engine) -> F32]
+	maEngineSetGainDb: ffi.CFunc[(?*ma_engine, F32) -> ma_result]
+	maEngineGetGainDb: ffi.CFunc[(?*ma_engine) -> F32]
+	maEngineGetListenerCount: ffi.CFunc[(?*ma_engine) -> ma_uint32]
+	maEngineFindClosestListener: ffi.CFunc[(?*ma_engine, F32, F32, F32) -> ma_uint32]
+	maEngineListenerSetPosition: ffi.CFunc[(?*ma_engine, ma_uint32, F32, F32, F32) -> Unit]
+	maEngineListenerGetPosition: ffi.CFunc[(?*ma_engine, ma_uint32) -> ma_vec3f]
+	maEngineListenerSetDirection: ffi.CFunc[(?*ma_engine, ma_uint32, F32, F32, F32) -> Unit]
+	maEngineListenerGetDirection: ffi.CFunc[(?*ma_engine, ma_uint32) -> ma_vec3f]
+	maEngineListenerSetVelocity: ffi.CFunc[(?*ma_engine, ma_uint32, F32, F32, F32) -> Unit]
+	maEngineListenerGetVelocity: ffi.CFunc[(?*ma_engine, ma_uint32) -> ma_vec3f]
+	maEngineListenerSetCone: ffi.CFunc[(?*ma_engine, ma_uint32, F32, F32, F32) -> Unit]
+	maEngineListenerGetCone: ffi.CFunc[(?*ma_engine, ma_uint32, ?*F32, ?*F32, ?*F32) -> Unit]
+	maEngineListenerSetWorldUp: ffi.CFunc[(?*ma_engine, ma_uint32, F32, F32, F32) -> Unit]
+	maEngineListenerGetWorldUp: ffi.CFunc[(?*ma_engine, ma_uint32) -> ma_vec3f]
+	maEngineListenerSetEnabled: ffi.CFunc[(?*ma_engine, ma_uint32, ma_bool32) -> Unit]
+	maEngineListenerIsEnabled: ffi.CFunc[(?*ma_engine, ma_uint32) -> ma_bool32]
+	maEnginePlaySound: ffi.CFunc[(?*ma_engine, ?*U8, ?*ma_sound_group) -> ma_result]
+	maSoundInitFromFile: ffi.CFunc[(?*ma_engine, ?*U8, ma_uint32, ?*ma_sound_group, ?*ma_fence, ?*ma_sound) -> ma_result]
+	maSoundInitCopy: ffi.CFunc[(?*ma_engine, ?*ma_sound, ma_uint32, ?*ma_sound_group, ?*ma_sound) -> ma_result]
+	maSoundUninit: ffi.CFunc[(?*ma_sound) -> Unit]
+	maSoundStart: ffi.CFunc[(?*ma_sound) -> ma_result]
+	maSoundStop: ffi.CFunc[(?*ma_sound) -> ma_result]
+	maSoundStopWithFadeInPcmFrames: ffi.CFunc[(?*ma_sound, ma_uint64) -> ma_result]
+	maSoundStopWithFadeInMilliseconds: ffi.CFunc[(?*ma_sound, ma_uint64) -> ma_result]
+	maSoundResetStopTimeAndFade: ffi.CFunc[(?*ma_sound) -> Unit]
+	maSoundSetVolume: ffi.CFunc[(?*ma_sound, F32) -> Unit]
+	maSoundGetVolume: ffi.CFunc[(?*ma_sound) -> F32]
+	maSoundSetPan: ffi.CFunc[(?*ma_sound, F32) -> Unit]
+	maSoundGetPan: ffi.CFunc[(?*ma_sound) -> F32]
+	maSoundSetPanMode: ffi.CFunc[(?*ma_sound, ma_pan_mode) -> Unit]
+	maSoundGetPanMode: ffi.CFunc[(?*ma_sound) -> ma_pan_mode]
+	maSoundSetPitch: ffi.CFunc[(?*ma_sound, F32) -> Unit]
+	maSoundGetPitch: ffi.CFunc[(?*ma_sound) -> F32]
+	maSoundSetLooping: ffi.CFunc[(?*ma_sound, ma_bool32) -> Unit]
+	maSoundIsLooping: ffi.CFunc[(?*ma_sound) -> ma_bool32]
+	maSoundIsPlaying: ffi.CFunc[(?*ma_sound) -> ma_bool32]
+	maSoundAtEnd: ffi.CFunc[(?*ma_sound) -> ma_bool32]
+	maSoundSeekToPcmFrame: ffi.CFunc[(?*ma_sound, ma_uint64) -> ma_result]
+	maSoundSeekToSecond: ffi.CFunc[(?*ma_sound, F32) -> ma_result]
+	maSoundGetCursorInPcmFrames: ffi.CFunc[(?*ma_sound, ?*ma_uint64) -> ma_result]
+	maSoundGetLengthInPcmFrames: ffi.CFunc[(?*ma_sound, ?*ma_uint64) -> ma_result]
+	maSoundGetCursorInSeconds: ffi.CFunc[(?*ma_sound, ?*F32) -> ma_result]
+	maSoundGetLengthInSeconds: ffi.CFunc[(?*ma_sound, ?*F32) -> ma_result]
+	maSoundSetFadeInPcmFrames: ffi.CFunc[(?*ma_sound, F32, F32, ma_uint64) -> Unit]
+	maSoundSetFadeInMilliseconds: ffi.CFunc[(?*ma_sound, F32, F32, ma_uint64) -> Unit]
+	maSoundSetSpatializationEnabled: ffi.CFunc[(?*ma_sound, ma_bool32) -> Unit]
+	maSoundIsSpatializationEnabled: ffi.CFunc[(?*ma_sound) -> ma_bool32]
+	maSoundSetPinnedListenerIndex: ffi.CFunc[(?*ma_sound, ma_uint32) -> Unit]
+	maSoundGetPinnedListenerIndex: ffi.CFunc[(?*ma_sound) -> ma_uint32]
+	maSoundGetListenerIndex: ffi.CFunc[(?*ma_sound) -> ma_uint32]
+	maSoundSetPosition: ffi.CFunc[(?*ma_sound, F32, F32, F32) -> Unit]
+	maSoundGetPosition: ffi.CFunc[(?*ma_sound) -> ma_vec3f]
+	maSoundSetDirection: ffi.CFunc[(?*ma_sound, F32, F32, F32) -> Unit]
+	maSoundGetDirection: ffi.CFunc[(?*ma_sound) -> ma_vec3f]
+	maSoundSetVelocity: ffi.CFunc[(?*ma_sound, F32, F32, F32) -> Unit]
+	maSoundGetVelocity: ffi.CFunc[(?*ma_sound) -> ma_vec3f]
+	maSoundSetAttenuationModel: ffi.CFunc[(?*ma_sound, ma_attenuation_model) -> Unit]
+	maSoundGetAttenuationModel: ffi.CFunc[(?*ma_sound) -> ma_attenuation_model]
+	maSoundSetPositioning: ffi.CFunc[(?*ma_sound, ma_positioning) -> Unit]
+	maSoundGetPositioning: ffi.CFunc[(?*ma_sound) -> ma_positioning]
+	maSoundSetRolloff: ffi.CFunc[(?*ma_sound, F32) -> Unit]
+	maSoundGetRolloff: ffi.CFunc[(?*ma_sound) -> F32]
+	maSoundSetMinGain: ffi.CFunc[(?*ma_sound, F32) -> Unit]
+	maSoundGetMinGain: ffi.CFunc[(?*ma_sound) -> F32]
+	maSoundSetMaxGain: ffi.CFunc[(?*ma_sound, F32) -> Unit]
+	maSoundGetMaxGain: ffi.CFunc[(?*ma_sound) -> F32]
+	maSoundSetMinDistance: ffi.CFunc[(?*ma_sound, F32) -> Unit]
+	maSoundGetMinDistance: ffi.CFunc[(?*ma_sound) -> F32]
+	maSoundSetMaxDistance: ffi.CFunc[(?*ma_sound, F32) -> Unit]
+	maSoundGetMaxDistance: ffi.CFunc[(?*ma_sound) -> F32]
+	maSoundSetCone: ffi.CFunc[(?*ma_sound, F32, F32, F32) -> Unit]
+	maSoundGetCone: ffi.CFunc[(?*ma_sound, ?*F32, ?*F32, ?*F32) -> Unit]
+	maSoundSetDopplerFactor: ffi.CFunc[(?*ma_sound, F32) -> Unit]
+	maSoundGetDopplerFactor: ffi.CFunc[(?*ma_sound) -> F32]
+	maSoundSetDirectionalAttenuationFactor: ffi.CFunc[(?*ma_sound, F32) -> Unit]
+	maSoundGetDirectionalAttenuationFactor: ffi.CFunc[(?*ma_sound) -> F32]
+	maSoundSetEndCallback: ffi.CFunc[(?*ma_sound, ma_sound_end_proc, ?*ffi.CVoid) -> ma_result]
+	maDeviceConfigInit: ffi.CFunc[(ma_device_type) -> ma_device_config]
+	maDeviceInit: ffi.CFunc[(?*ma_context, ?*ma_device_config, ?*ma_device) -> ma_result]
+	maDeviceUninit: ffi.CFunc[(?*ma_device) -> Unit]
+	maDeviceStart: ffi.CFunc[(?*ma_device) -> ma_result]
+	maDeviceStop: ffi.CFunc[(?*ma_device) -> ma_result]
+	maDeviceIsStarted: ffi.CFunc[(?*ma_device) -> ma_bool32]
+	maDeviceGetState: ffi.CFunc[(?*ma_device) -> ma_device_state]
+	maDeviceSetMasterVolume: ffi.CFunc[(?*ma_device, F32) -> ma_result]
+	maDeviceGetMasterVolume: ffi.CFunc[(?*ma_device, ?*F32) -> ma_result]
+	maDeviceSetMasterVolumeDb: ffi.CFunc[(?*ma_device, F32) -> ma_result]
+	maDeviceGetMasterVolumeDb: ffi.CFunc[(?*ma_device, ?*F32) -> ma_result]
+	maDeviceGetName: ffi.CFunc[(?*ma_device, ma_device_type, ?*U8, USize, ?*USize) -> ma_result]
+}
+
+fun LoadApiFromHandle(handle: dynload.DynHandle, path: String) -> ^Api ! dynload.DynError {
+	let rawHandle = match handle.Raw() {
+		.Some(h) => h
+		.None => return .Err(dynload.DynError.New(.Closed, "dynamic library handle is closed"))
+	}
+	let p0 = try RequireDynSym(handle, "ma_version")
+	let p1 = try RequireDynSym(handle, "ma_version_string")
+	let p2 = try RequireDynSym(handle, "ma_result_description")
+	let p3 = try RequireDynSym(handle, "ma_get_bytes_per_sample")
+	let p4 = try RequireDynSym(handle, "ma_volume_linear_to_db")
+	let p5 = try RequireDynSym(handle, "ma_volume_db_to_linear")
+	let p6 = try RequireDynSym(handle, "ma_engine_config_init")
+	let p7 = try RequireDynSym(handle, "ma_engine_init")
+	let p8 = try RequireDynSym(handle, "ma_engine_uninit")
+	let p9 = try RequireDynSym(handle, "ma_engine_read_pcm_frames")
+	let p10 = try RequireDynSym(handle, "ma_engine_start")
+	let p11 = try RequireDynSym(handle, "ma_engine_stop")
+	let p12 = try RequireDynSym(handle, "ma_engine_get_channels")
+	let p13 = try RequireDynSym(handle, "ma_engine_get_sample_rate")
+	let p14 = try RequireDynSym(handle, "ma_engine_get_time_in_pcm_frames")
+	let p15 = try RequireDynSym(handle, "ma_engine_get_time_in_milliseconds")
+	let p16 = try RequireDynSym(handle, "ma_engine_set_time_in_pcm_frames")
+	let p17 = try RequireDynSym(handle, "ma_engine_set_time_in_milliseconds")
+	let p18 = try RequireDynSym(handle, "ma_engine_set_volume")
+	let p19 = try RequireDynSym(handle, "ma_engine_get_volume")
+	let p20 = try RequireDynSym(handle, "ma_engine_set_gain_db")
+	let p21 = try RequireDynSym(handle, "ma_engine_get_gain_db")
+	let p22 = try RequireDynSym(handle, "ma_engine_get_listener_count")
+	let p23 = try RequireDynSym(handle, "ma_engine_find_closest_listener")
+	let p24 = try RequireDynSym(handle, "ma_engine_listener_set_position")
+	let p25 = try RequireDynSym(handle, "ma_engine_listener_get_position")
+	let p26 = try RequireDynSym(handle, "ma_engine_listener_set_direction")
+	let p27 = try RequireDynSym(handle, "ma_engine_listener_get_direction")
+	let p28 = try RequireDynSym(handle, "ma_engine_listener_set_velocity")
+	let p29 = try RequireDynSym(handle, "ma_engine_listener_get_velocity")
+	let p30 = try RequireDynSym(handle, "ma_engine_listener_set_cone")
+	let p31 = try RequireDynSym(handle, "ma_engine_listener_get_cone")
+	let p32 = try RequireDynSym(handle, "ma_engine_listener_set_world_up")
+	let p33 = try RequireDynSym(handle, "ma_engine_listener_get_world_up")
+	let p34 = try RequireDynSym(handle, "ma_engine_listener_set_enabled")
+	let p35 = try RequireDynSym(handle, "ma_engine_listener_is_enabled")
+	let p36 = try RequireDynSym(handle, "ma_engine_play_sound")
+	let p37 = try RequireDynSym(handle, "ma_sound_init_from_file")
+	let p38 = try RequireDynSym(handle, "ma_sound_init_copy")
+	let p39 = try RequireDynSym(handle, "ma_sound_uninit")
+	let p40 = try RequireDynSym(handle, "ma_sound_start")
+	let p41 = try RequireDynSym(handle, "ma_sound_stop")
+	let p42 = try RequireDynSym(handle, "ma_sound_stop_with_fade_in_pcm_frames")
+	let p43 = try RequireDynSym(handle, "ma_sound_stop_with_fade_in_milliseconds")
+	let p44 = try RequireDynSym(handle, "ma_sound_reset_stop_time_and_fade")
+	let p45 = try RequireDynSym(handle, "ma_sound_set_volume")
+	let p46 = try RequireDynSym(handle, "ma_sound_get_volume")
+	let p47 = try RequireDynSym(handle, "ma_sound_set_pan")
+	let p48 = try RequireDynSym(handle, "ma_sound_get_pan")
+	let p49 = try RequireDynSym(handle, "ma_sound_set_pan_mode")
+	let p50 = try RequireDynSym(handle, "ma_sound_get_pan_mode")
+	let p51 = try RequireDynSym(handle, "ma_sound_set_pitch")
+	let p52 = try RequireDynSym(handle, "ma_sound_get_pitch")
+	let p53 = try RequireDynSym(handle, "ma_sound_set_looping")
+	let p54 = try RequireDynSym(handle, "ma_sound_is_looping")
+	let p55 = try RequireDynSym(handle, "ma_sound_is_playing")
+	let p56 = try RequireDynSym(handle, "ma_sound_at_end")
+	let p57 = try RequireDynSym(handle, "ma_sound_seek_to_pcm_frame")
+	let p58 = try RequireDynSym(handle, "ma_sound_seek_to_second")
+	let p59 = try RequireDynSym(handle, "ma_sound_get_cursor_in_pcm_frames")
+	let p60 = try RequireDynSym(handle, "ma_sound_get_length_in_pcm_frames")
+	let p61 = try RequireDynSym(handle, "ma_sound_get_cursor_in_seconds")
+	let p62 = try RequireDynSym(handle, "ma_sound_get_length_in_seconds")
+	let p63 = try RequireDynSym(handle, "ma_sound_set_fade_in_pcm_frames")
+	let p64 = try RequireDynSym(handle, "ma_sound_set_fade_in_milliseconds")
+	let p65 = try RequireDynSym(handle, "ma_sound_set_spatialization_enabled")
+	let p66 = try RequireDynSym(handle, "ma_sound_is_spatialization_enabled")
+	let p67 = try RequireDynSym(handle, "ma_sound_set_pinned_listener_index")
+	let p68 = try RequireDynSym(handle, "ma_sound_get_pinned_listener_index")
+	let p69 = try RequireDynSym(handle, "ma_sound_get_listener_index")
+	let p70 = try RequireDynSym(handle, "ma_sound_set_position")
+	let p71 = try RequireDynSym(handle, "ma_sound_get_position")
+	let p72 = try RequireDynSym(handle, "ma_sound_set_direction")
+	let p73 = try RequireDynSym(handle, "ma_sound_get_direction")
+	let p74 = try RequireDynSym(handle, "ma_sound_set_velocity")
+	let p75 = try RequireDynSym(handle, "ma_sound_get_velocity")
+	let p76 = try RequireDynSym(handle, "ma_sound_set_attenuation_model")
+	let p77 = try RequireDynSym(handle, "ma_sound_get_attenuation_model")
+	let p78 = try RequireDynSym(handle, "ma_sound_set_positioning")
+	let p79 = try RequireDynSym(handle, "ma_sound_get_positioning")
+	let p80 = try RequireDynSym(handle, "ma_sound_set_rolloff")
+	let p81 = try RequireDynSym(handle, "ma_sound_get_rolloff")
+	let p82 = try RequireDynSym(handle, "ma_sound_set_min_gain")
+	let p83 = try RequireDynSym(handle, "ma_sound_get_min_gain")
+	let p84 = try RequireDynSym(handle, "ma_sound_set_max_gain")
+	let p85 = try RequireDynSym(handle, "ma_sound_get_max_gain")
+	let p86 = try RequireDynSym(handle, "ma_sound_set_min_distance")
+	let p87 = try RequireDynSym(handle, "ma_sound_get_min_distance")
+	let p88 = try RequireDynSym(handle, "ma_sound_set_max_distance")
+	let p89 = try RequireDynSym(handle, "ma_sound_get_max_distance")
+	let p90 = try RequireDynSym(handle, "ma_sound_set_cone")
+	let p91 = try RequireDynSym(handle, "ma_sound_get_cone")
+	let p92 = try RequireDynSym(handle, "ma_sound_set_doppler_factor")
+	let p93 = try RequireDynSym(handle, "ma_sound_get_doppler_factor")
+	let p94 = try RequireDynSym(handle, "ma_sound_set_directional_attenuation_factor")
+	let p95 = try RequireDynSym(handle, "ma_sound_get_directional_attenuation_factor")
+	let p96 = try RequireDynSym(handle, "ma_sound_set_end_callback")
+	let p97 = try RequireDynSym(handle, "ma_device_config_init")
+	let p98 = try RequireDynSym(handle, "ma_device_init")
+	let p99 = try RequireDynSym(handle, "ma_device_uninit")
+	let p100 = try RequireDynSym(handle, "ma_device_start")
+	let p101 = try RequireDynSym(handle, "ma_device_stop")
+	let p102 = try RequireDynSym(handle, "ma_device_is_started")
+	let p103 = try RequireDynSym(handle, "ma_device_get_state")
+	let p104 = try RequireDynSym(handle, "ma_device_set_master_volume")
+	let p105 = try RequireDynSym(handle, "ma_device_get_master_volume")
+	let p106 = try RequireDynSym(handle, "ma_device_set_master_volume_db")
+	let p107 = try RequireDynSym(handle, "ma_device_get_master_volume_db")
+	let p108 = try RequireDynSym(handle, "ma_device_get_name")
+	.Ok(box Api{
+		handle: rawHandle
+		path: path
+		maVersion: p0 as ffi.CFunc[(?*ma_uint32, ?*ma_uint32, ?*ma_uint32) -> Unit]
+		maVersionString: p1 as ffi.CFunc[() -> ?*U8]
+		maResultDescription: p2 as ffi.CFunc[(ma_result) -> ?*U8]
+		maGetBytesPerSample: p3 as ffi.CFunc[(ma_format) -> ma_uint32]
+		maVolumeLinearToDb: p4 as ffi.CFunc[(F32) -> F32]
+		maVolumeDbToLinear: p5 as ffi.CFunc[(F32) -> F32]
+		maEngineConfigInit: p6 as ffi.CFunc[() -> ma_engine_config]
+		maEngineInit: p7 as ffi.CFunc[(?*ma_engine_config, ?*ma_engine) -> ma_result]
+		maEngineUninit: p8 as ffi.CFunc[(?*ma_engine) -> Unit]
+		maEngineReadPcmFrames: p9 as ffi.CFunc[(?*ma_engine, ?*ffi.CVoid, ma_uint64, ?*ma_uint64) -> ma_result]
+		maEngineStart: p10 as ffi.CFunc[(?*ma_engine) -> ma_result]
+		maEngineStop: p11 as ffi.CFunc[(?*ma_engine) -> ma_result]
+		maEngineGetChannels: p12 as ffi.CFunc[(?*ma_engine) -> ma_uint32]
+		maEngineGetSampleRate: p13 as ffi.CFunc[(?*ma_engine) -> ma_uint32]
+		maEngineGetTimeInPcmFrames: p14 as ffi.CFunc[(?*ma_engine) -> ma_uint64]
+		maEngineGetTimeInMilliseconds: p15 as ffi.CFunc[(?*ma_engine) -> ma_uint64]
+		maEngineSetTimeInPcmFrames: p16 as ffi.CFunc[(?*ma_engine, ma_uint64) -> ma_result]
+		maEngineSetTimeInMilliseconds: p17 as ffi.CFunc[(?*ma_engine, ma_uint64) -> ma_result]
+		maEngineSetVolume: p18 as ffi.CFunc[(?*ma_engine, F32) -> ma_result]
+		maEngineGetVolume: p19 as ffi.CFunc[(?*ma_engine) -> F32]
+		maEngineSetGainDb: p20 as ffi.CFunc[(?*ma_engine, F32) -> ma_result]
+		maEngineGetGainDb: p21 as ffi.CFunc[(?*ma_engine) -> F32]
+		maEngineGetListenerCount: p22 as ffi.CFunc[(?*ma_engine) -> ma_uint32]
+		maEngineFindClosestListener: p23 as ffi.CFunc[(?*ma_engine, F32, F32, F32) -> ma_uint32]
+		maEngineListenerSetPosition: p24 as ffi.CFunc[(?*ma_engine, ma_uint32, F32, F32, F32) -> Unit]
+		maEngineListenerGetPosition: p25 as ffi.CFunc[(?*ma_engine, ma_uint32) -> ma_vec3f]
+		maEngineListenerSetDirection: p26 as ffi.CFunc[(?*ma_engine, ma_uint32, F32, F32, F32) -> Unit]
+		maEngineListenerGetDirection: p27 as ffi.CFunc[(?*ma_engine, ma_uint32) -> ma_vec3f]
+		maEngineListenerSetVelocity: p28 as ffi.CFunc[(?*ma_engine, ma_uint32, F32, F32, F32) -> Unit]
+		maEngineListenerGetVelocity: p29 as ffi.CFunc[(?*ma_engine, ma_uint32) -> ma_vec3f]
+		maEngineListenerSetCone: p30 as ffi.CFunc[(?*ma_engine, ma_uint32, F32, F32, F32) -> Unit]
+		maEngineListenerGetCone: p31 as ffi.CFunc[(?*ma_engine, ma_uint32, ?*F32, ?*F32, ?*F32) -> Unit]
+		maEngineListenerSetWorldUp: p32 as ffi.CFunc[(?*ma_engine, ma_uint32, F32, F32, F32) -> Unit]
+		maEngineListenerGetWorldUp: p33 as ffi.CFunc[(?*ma_engine, ma_uint32) -> ma_vec3f]
+		maEngineListenerSetEnabled: p34 as ffi.CFunc[(?*ma_engine, ma_uint32, ma_bool32) -> Unit]
+		maEngineListenerIsEnabled: p35 as ffi.CFunc[(?*ma_engine, ma_uint32) -> ma_bool32]
+		maEnginePlaySound: p36 as ffi.CFunc[(?*ma_engine, ?*U8, ?*ma_sound_group) -> ma_result]
+		maSoundInitFromFile: p37 as ffi.CFunc[(?*ma_engine, ?*U8, ma_uint32, ?*ma_sound_group, ?*ma_fence, ?*ma_sound) -> ma_result]
+		maSoundInitCopy: p38 as ffi.CFunc[(?*ma_engine, ?*ma_sound, ma_uint32, ?*ma_sound_group, ?*ma_sound) -> ma_result]
+		maSoundUninit: p39 as ffi.CFunc[(?*ma_sound) -> Unit]
+		maSoundStart: p40 as ffi.CFunc[(?*ma_sound) -> ma_result]
+		maSoundStop: p41 as ffi.CFunc[(?*ma_sound) -> ma_result]
+		maSoundStopWithFadeInPcmFrames: p42 as ffi.CFunc[(?*ma_sound, ma_uint64) -> ma_result]
+		maSoundStopWithFadeInMilliseconds: p43 as ffi.CFunc[(?*ma_sound, ma_uint64) -> ma_result]
+		maSoundResetStopTimeAndFade: p44 as ffi.CFunc[(?*ma_sound) -> Unit]
+		maSoundSetVolume: p45 as ffi.CFunc[(?*ma_sound, F32) -> Unit]
+		maSoundGetVolume: p46 as ffi.CFunc[(?*ma_sound) -> F32]
+		maSoundSetPan: p47 as ffi.CFunc[(?*ma_sound, F32) -> Unit]
+		maSoundGetPan: p48 as ffi.CFunc[(?*ma_sound) -> F32]
+		maSoundSetPanMode: p49 as ffi.CFunc[(?*ma_sound, ma_pan_mode) -> Unit]
+		maSoundGetPanMode: p50 as ffi.CFunc[(?*ma_sound) -> ma_pan_mode]
+		maSoundSetPitch: p51 as ffi.CFunc[(?*ma_sound, F32) -> Unit]
+		maSoundGetPitch: p52 as ffi.CFunc[(?*ma_sound) -> F32]
+		maSoundSetLooping: p53 as ffi.CFunc[(?*ma_sound, ma_bool32) -> Unit]
+		maSoundIsLooping: p54 as ffi.CFunc[(?*ma_sound) -> ma_bool32]
+		maSoundIsPlaying: p55 as ffi.CFunc[(?*ma_sound) -> ma_bool32]
+		maSoundAtEnd: p56 as ffi.CFunc[(?*ma_sound) -> ma_bool32]
+		maSoundSeekToPcmFrame: p57 as ffi.CFunc[(?*ma_sound, ma_uint64) -> ma_result]
+		maSoundSeekToSecond: p58 as ffi.CFunc[(?*ma_sound, F32) -> ma_result]
+		maSoundGetCursorInPcmFrames: p59 as ffi.CFunc[(?*ma_sound, ?*ma_uint64) -> ma_result]
+		maSoundGetLengthInPcmFrames: p60 as ffi.CFunc[(?*ma_sound, ?*ma_uint64) -> ma_result]
+		maSoundGetCursorInSeconds: p61 as ffi.CFunc[(?*ma_sound, ?*F32) -> ma_result]
+		maSoundGetLengthInSeconds: p62 as ffi.CFunc[(?*ma_sound, ?*F32) -> ma_result]
+		maSoundSetFadeInPcmFrames: p63 as ffi.CFunc[(?*ma_sound, F32, F32, ma_uint64) -> Unit]
+		maSoundSetFadeInMilliseconds: p64 as ffi.CFunc[(?*ma_sound, F32, F32, ma_uint64) -> Unit]
+		maSoundSetSpatializationEnabled: p65 as ffi.CFunc[(?*ma_sound, ma_bool32) -> Unit]
+		maSoundIsSpatializationEnabled: p66 as ffi.CFunc[(?*ma_sound) -> ma_bool32]
+		maSoundSetPinnedListenerIndex: p67 as ffi.CFunc[(?*ma_sound, ma_uint32) -> Unit]
+		maSoundGetPinnedListenerIndex: p68 as ffi.CFunc[(?*ma_sound) -> ma_uint32]
+		maSoundGetListenerIndex: p69 as ffi.CFunc[(?*ma_sound) -> ma_uint32]
+		maSoundSetPosition: p70 as ffi.CFunc[(?*ma_sound, F32, F32, F32) -> Unit]
+		maSoundGetPosition: p71 as ffi.CFunc[(?*ma_sound) -> ma_vec3f]
+		maSoundSetDirection: p72 as ffi.CFunc[(?*ma_sound, F32, F32, F32) -> Unit]
+		maSoundGetDirection: p73 as ffi.CFunc[(?*ma_sound) -> ma_vec3f]
+		maSoundSetVelocity: p74 as ffi.CFunc[(?*ma_sound, F32, F32, F32) -> Unit]
+		maSoundGetVelocity: p75 as ffi.CFunc[(?*ma_sound) -> ma_vec3f]
+		maSoundSetAttenuationModel: p76 as ffi.CFunc[(?*ma_sound, ma_attenuation_model) -> Unit]
+		maSoundGetAttenuationModel: p77 as ffi.CFunc[(?*ma_sound) -> ma_attenuation_model]
+		maSoundSetPositioning: p78 as ffi.CFunc[(?*ma_sound, ma_positioning) -> Unit]
+		maSoundGetPositioning: p79 as ffi.CFunc[(?*ma_sound) -> ma_positioning]
+		maSoundSetRolloff: p80 as ffi.CFunc[(?*ma_sound, F32) -> Unit]
+		maSoundGetRolloff: p81 as ffi.CFunc[(?*ma_sound) -> F32]
+		maSoundSetMinGain: p82 as ffi.CFunc[(?*ma_sound, F32) -> Unit]
+		maSoundGetMinGain: p83 as ffi.CFunc[(?*ma_sound) -> F32]
+		maSoundSetMaxGain: p84 as ffi.CFunc[(?*ma_sound, F32) -> Unit]
+		maSoundGetMaxGain: p85 as ffi.CFunc[(?*ma_sound) -> F32]
+		maSoundSetMinDistance: p86 as ffi.CFunc[(?*ma_sound, F32) -> Unit]
+		maSoundGetMinDistance: p87 as ffi.CFunc[(?*ma_sound) -> F32]
+		maSoundSetMaxDistance: p88 as ffi.CFunc[(?*ma_sound, F32) -> Unit]
+		maSoundGetMaxDistance: p89 as ffi.CFunc[(?*ma_sound) -> F32]
+		maSoundSetCone: p90 as ffi.CFunc[(?*ma_sound, F32, F32, F32) -> Unit]
+		maSoundGetCone: p91 as ffi.CFunc[(?*ma_sound, ?*F32, ?*F32, ?*F32) -> Unit]
+		maSoundSetDopplerFactor: p92 as ffi.CFunc[(?*ma_sound, F32) -> Unit]
+		maSoundGetDopplerFactor: p93 as ffi.CFunc[(?*ma_sound) -> F32]
+		maSoundSetDirectionalAttenuationFactor: p94 as ffi.CFunc[(?*ma_sound, F32) -> Unit]
+		maSoundGetDirectionalAttenuationFactor: p95 as ffi.CFunc[(?*ma_sound) -> F32]
+		maSoundSetEndCallback: p96 as ffi.CFunc[(?*ma_sound, ma_sound_end_proc, ?*ffi.CVoid) -> ma_result]
+		maDeviceConfigInit: p97 as ffi.CFunc[(ma_device_type) -> ma_device_config]
+		maDeviceInit: p98 as ffi.CFunc[(?*ma_context, ?*ma_device_config, ?*ma_device) -> ma_result]
+		maDeviceUninit: p99 as ffi.CFunc[(?*ma_device) -> Unit]
+		maDeviceStart: p100 as ffi.CFunc[(?*ma_device) -> ma_result]
+		maDeviceStop: p101 as ffi.CFunc[(?*ma_device) -> ma_result]
+		maDeviceIsStarted: p102 as ffi.CFunc[(?*ma_device) -> ma_bool32]
+		maDeviceGetState: p103 as ffi.CFunc[(?*ma_device) -> ma_device_state]
+		maDeviceSetMasterVolume: p104 as ffi.CFunc[(?*ma_device, F32) -> ma_result]
+		maDeviceGetMasterVolume: p105 as ffi.CFunc[(?*ma_device, ?*F32) -> ma_result]
+		maDeviceSetMasterVolumeDb: p106 as ffi.CFunc[(?*ma_device, F32) -> ma_result]
+		maDeviceGetMasterVolumeDb: p107 as ffi.CFunc[(?*ma_device, ?*F32) -> ma_result]
+		maDeviceGetName: p108 as ffi.CFunc[(?*ma_device, ma_device_type, ?*U8, USize, ?*USize) -> ma_result]
+	})
+}

@@ -1,0 +1,289 @@
+// Raw `Api` core utility, engine, and listener C FFI dispatch methods.
+
+import core.ffi
+
+def Api {
+	pub fun Handle(self) -> *ffi.CVoid {
+		self.handle
+	}
+
+	pub fun LibraryPath(self) -> String {
+		self.path
+	}
+
+	pub fun ma_version(self, pMajor: ?*ma_uint32, pMinor: ?*ma_uint32, pRevision: ?*ma_uint32) {
+		let f = self.maVersion
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pMajor, pMinor, pRevision)
+	}
+
+	pub fun ma_version_string(self) -> ?*U8 {
+		let f = self.maVersionString
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call()
+	}
+
+	pub fun ma_result_description(self, result: ma_result) -> ?*U8 {
+		let f = self.maResultDescription
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(result)
+	}
+
+	pub fun ma_get_bytes_per_sample(self, format: ma_format) -> ma_uint32 {
+		let f = self.maGetBytesPerSample
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(format)
+	}
+
+	pub fun ma_volume_linear_to_db(self, factor: F32) -> F32 {
+		let f = self.maVolumeLinearToDb
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(factor)
+	}
+
+	pub fun ma_volume_db_to_linear(self, gain: F32) -> F32 {
+		let f = self.maVolumeDbToLinear
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(gain)
+	}
+
+	pub fun ma_engine_config_init(self) -> ma_engine_config {
+		let f = self.maEngineConfigInit
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call()
+	}
+
+	pub fun ma_engine_init(self, pConfig: ?*ma_engine_config, pEngine: ?*ma_engine) -> ma_result {
+		let f = self.maEngineInit
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pConfig, pEngine)
+	}
+
+	pub fun ma_engine_uninit(self, pEngine: ?*ma_engine) {
+		let f = self.maEngineUninit
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pEngine)
+	}
+
+	pub fun ma_engine_read_pcm_frames(
+		self,
+		pEngine: ?*ma_engine,
+		pFramesOut: ?*ffi.CVoid,
+		frameCount: ma_uint64,
+		pFramesRead: ?*ma_uint64,
+	) -> ma_result {
+		let f = self.maEngineReadPcmFrames
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pEngine, pFramesOut, frameCount, pFramesRead)
+	}
+
+	pub fun ma_engine_start(self, pEngine: ?*ma_engine) -> ma_result {
+		let f = self.maEngineStart
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pEngine)
+	}
+
+	pub fun ma_engine_stop(self, pEngine: ?*ma_engine) -> ma_result {
+		let f = self.maEngineStop
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pEngine)
+	}
+
+	pub fun ma_engine_get_channels(self, pEngine: ?*ma_engine) -> ma_uint32 {
+		let f = self.maEngineGetChannels
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pEngine)
+	}
+
+	pub fun ma_engine_get_sample_rate(self, pEngine: ?*ma_engine) -> ma_uint32 {
+		let f = self.maEngineGetSampleRate
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pEngine)
+	}
+
+	pub fun ma_engine_get_time_in_pcm_frames(self, pEngine: ?*ma_engine) -> ma_uint64 {
+		let f = self.maEngineGetTimeInPcmFrames
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pEngine)
+	}
+
+	pub fun ma_engine_get_time_in_milliseconds(self, pEngine: ?*ma_engine) -> ma_uint64 {
+		let f = self.maEngineGetTimeInMilliseconds
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pEngine)
+	}
+
+	pub fun ma_engine_set_time_in_pcm_frames(self, pEngine: ?*ma_engine, globalTime: ma_uint64) -> ma_result {
+		let f = self.maEngineSetTimeInPcmFrames
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pEngine, globalTime)
+	}
+
+	pub fun ma_engine_set_time_in_milliseconds(self, pEngine: ?*ma_engine, globalTime: ma_uint64) -> ma_result {
+		let f = self.maEngineSetTimeInMilliseconds
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pEngine, globalTime)
+	}
+
+	pub fun ma_engine_set_volume(self, pEngine: ?*ma_engine, volume: F32) -> ma_result {
+		let f = self.maEngineSetVolume
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pEngine, volume)
+	}
+
+	pub fun ma_engine_get_volume(self, pEngine: ?*ma_engine) -> F32 {
+		let f = self.maEngineGetVolume
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pEngine)
+	}
+
+	pub fun ma_engine_set_gain_db(self, pEngine: ?*ma_engine, gainDB: F32) -> ma_result {
+		let f = self.maEngineSetGainDb
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pEngine, gainDB)
+	}
+
+	pub fun ma_engine_get_gain_db(self, pEngine: ?*ma_engine) -> F32 {
+		let f = self.maEngineGetGainDb
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pEngine)
+	}
+
+	pub fun ma_engine_get_listener_count(self, pEngine: ?*ma_engine) -> ma_uint32 {
+		let f = self.maEngineGetListenerCount
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pEngine)
+	}
+
+	pub fun ma_engine_find_closest_listener(
+		self,
+		pEngine: ?*ma_engine,
+		absolutePosX: F32,
+		absolutePosY: F32,
+		absolutePosZ: F32,
+	) -> ma_uint32 {
+		let f = self.maEngineFindClosestListener
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pEngine, absolutePosX, absolutePosY, absolutePosZ)
+	}
+
+	pub fun ma_engine_listener_set_position(
+		self,
+		pEngine: ?*ma_engine,
+		listenerIndex: ma_uint32,
+		x: F32,
+		y: F32,
+		z: F32,
+	) {
+		let f = self.maEngineListenerSetPosition
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pEngine, listenerIndex, x, y, z)
+	}
+
+	pub fun ma_engine_listener_get_position(self, pEngine: ?*ma_engine, listenerIndex: ma_uint32) -> ma_vec3f {
+		let f = self.maEngineListenerGetPosition
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pEngine, listenerIndex)
+	}
+
+	pub fun ma_engine_listener_set_direction(
+		self,
+		pEngine: ?*ma_engine,
+		listenerIndex: ma_uint32,
+		x: F32,
+		y: F32,
+		z: F32,
+	) {
+		let f = self.maEngineListenerSetDirection
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pEngine, listenerIndex, x, y, z)
+	}
+
+	pub fun ma_engine_listener_get_direction(self, pEngine: ?*ma_engine, listenerIndex: ma_uint32) -> ma_vec3f {
+		let f = self.maEngineListenerGetDirection
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pEngine, listenerIndex)
+	}
+
+	pub fun ma_engine_listener_set_velocity(
+		self,
+		pEngine: ?*ma_engine,
+		listenerIndex: ma_uint32,
+		x: F32,
+		y: F32,
+		z: F32,
+	) {
+		let f = self.maEngineListenerSetVelocity
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pEngine, listenerIndex, x, y, z)
+	}
+
+	pub fun ma_engine_listener_get_velocity(self, pEngine: ?*ma_engine, listenerIndex: ma_uint32) -> ma_vec3f {
+		let f = self.maEngineListenerGetVelocity
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pEngine, listenerIndex)
+	}
+
+	pub fun ma_engine_listener_set_cone(
+		self,
+		pEngine: ?*ma_engine,
+		listenerIndex: ma_uint32,
+		innerAngleInRadians: F32,
+		outerAngleInRadians: F32,
+		outerGain: F32,
+	) {
+		let f = self.maEngineListenerSetCone
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pEngine, listenerIndex, innerAngleInRadians, outerAngleInRadians, outerGain)
+	}
+
+	pub fun ma_engine_listener_get_cone(
+		self,
+		pEngine: ?*ma_engine,
+		listenerIndex: ma_uint32,
+		pInnerAngleInRadians: ?*F32,
+		pOuterAngleInRadians: ?*F32,
+		pOuterGain: ?*F32,
+	) {
+		let f = self.maEngineListenerGetCone
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pEngine, listenerIndex, pInnerAngleInRadians, pOuterAngleInRadians, pOuterGain)
+	}
+
+	pub fun ma_engine_listener_set_world_up(
+		self,
+		pEngine: ?*ma_engine,
+		listenerIndex: ma_uint32,
+		x: F32,
+		y: F32,
+		z: F32,
+	) {
+		let f = self.maEngineListenerSetWorldUp
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pEngine, listenerIndex, x, y, z)
+	}
+
+	pub fun ma_engine_listener_get_world_up(self, pEngine: ?*ma_engine, listenerIndex: ma_uint32) -> ma_vec3f {
+		let f = self.maEngineListenerGetWorldUp
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pEngine, listenerIndex)
+	}
+
+	pub fun ma_engine_listener_set_enabled(self, pEngine: ?*ma_engine, listenerIndex: ma_uint32, isEnabled: ma_bool32) {
+		let f = self.maEngineListenerSetEnabled
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pEngine, listenerIndex, isEnabled)
+	}
+
+	pub fun ma_engine_listener_is_enabled(self, pEngine: ?*ma_engine, listenerIndex: ma_uint32) -> ma_bool32 {
+		let f = self.maEngineListenerIsEnabled
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pEngine, listenerIndex)
+	}
+
+	pub fun ma_engine_play_sound(self, pEngine: ?*ma_engine, pFilePath: ?*U8, pGroup: ?*ma_sound_group) -> ma_result {
+		let f = self.maEnginePlaySound
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pEngine, pFilePath, pGroup)
+	}
+}

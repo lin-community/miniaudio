@@ -1,0 +1,308 @@
+// Low-level audio device configuration and `Device` lifecycle/volume wrapper.
+
+import core.alloc
+import core.ffi
+import std.ffi as sffi
+
+/// Low-level audio device configuration.
+///
+/// **Real-Time `@NoGC` Constraint**: `dataCallback` runs on the OS audio thread and MUST be
+/// annotated with `@NoGC` (no GC allocations, no locks, no blocking calls).
+pub struct DeviceConfig {
+	pub deviceType: ma_device_type
+	pub format: ma_format
+	pub channels: U32
+	pub sampleRate: U32
+	pub periodSizeInFrames: U32
+	pub periodSizeInMilliseconds: U32
+	pub periods: U32
+	pub performanceProfile: ma_performance_profile
+	pub shareMode: ma_share_mode
+	pub noPreSilencedOutputBuffer: Bool
+	pub noClip: Bool
+	/// Real-time audio thread callback. MUST be `@NoGC`.
+	pub dataCallback: AudioDataCallback
+	pub notificationCallback: DeviceNotificationCallback
+	pub userData: ?*ffi.CVoid
+}
+
+def DeviceConfig {
+	/// Creates a playback device configuration.
+	pub fun Playback(format: ma_format, channels: U32, sampleRate: U32) -> DeviceConfig {
+		DeviceConfig{
+			deviceType: ma_device_type_playback
+			format: format
+			channels: channels
+			sampleRate: sampleRate
+			periodSizeInFrames: 0
+			periodSizeInMilliseconds: 0
+			periods: 0
+			performanceProfile: ma_performance_profile_low_latency
+			shareMode: ma_share_mode_shared
+			noPreSilencedOutputBuffer: false
+			noClip: false
+			dataCallback: .None
+			notificationCallback: .None
+			userData: .None
+		}
+	}
+
+	/// Creates a capture (microphone/input) device configuration.
+	pub fun Capture(format: ma_format, channels: U32, sampleRate: U32) -> DeviceConfig {
+		DeviceConfig{
+			deviceType: ma_device_type_capture
+			format: format
+			channels: channels
+			sampleRate: sampleRate
+			periodSizeInFrames: 0
+			periodSizeInMilliseconds: 0
+			periods: 0
+			performanceProfile: ma_performance_profile_low_latency
+			shareMode: ma_share_mode_shared
+			noPreSilencedOutputBuffer: false
+			noClip: false
+			dataCallback: .None
+			notificationCallback: .None
+			userData: .None
+		}
+	}
+
+	/// Creates a duplex (simultaneous playback + capture) device configuration.
+	pub fun Duplex(format: ma_format, channels: U32, sampleRate: U32) -> DeviceConfig {
+		DeviceConfig{
+			deviceType: ma_device_type_duplex
+			format: format
+			channels: channels
+			sampleRate: sampleRate
+			periodSizeInFrames: 0
+			periodSizeInMilliseconds: 0
+			periods: 0
+			performanceProfile: ma_performance_profile_low_latency
+			shareMode: ma_share_mode_shared
+			noPreSilencedOutputBuffer: false
+			noClip: false
+			dataCallback: .None
+			notificationCallback: .None
+			userData: .None
+		}
+	}
+
+	/// Validates low-level device configuration fields before calling into native miniaudio.
+	pub fun Validate(self) -> Unit ! MiniaudioError {
+		let validType = self.deviceType == ma_device_type_playback ||
+			self.deviceType == ma_device_type_capture || self.deviceType == ma_device_type_duplex ||
+			self.deviceType == ma_device_type_loopback
+		if !validType {
+			return .Err(MiniaudioError.New(ERR_INVALID_ARGUMENT, "invalid ma_device_type"))
+		}
+		if self.channels > MA_MAX_CHANNELS as U32 {
+			return .Err(MiniaudioError.New(ERR_INVALID_ARGUMENT, "channels exceeds MA_MAX_CHANNELS"))
+		}
+		if self.format < ma_format_unknown || self.format >= ma_format_count {
+			return .Err(MiniaudioError.New(ERR_INVALID_ARGUMENT, "invalid ma_format"))
+		}
+		.Ok(.())
+	}
+}
+
+struct DeviceState {
+	api: ^Api
+	ptr: ?*ma_device
+	closed: Bool
+}
+
+/// Low-level miniaudio audio device handle.
+///
+/// Use `defer device.Close()` to stop and release the device deterministically.
+pub struct Device {
+	state: ^DeviceState
+}
+
+def Device {
+	/// Initializes a low-level audio device using default library resolution.
+	pub fun Init(config: DeviceConfig) -> Device ! MiniaudioError {
+		Device.InitWithLib(config, "")
+	}
+
+	/// Initializes a low-level audio device with an explicit shared library path override.
+	pub fun InitWithLib(config: DeviceConfig, libPath: String) -> Device ! MiniaudioError {
+		try config.Validate()
+		let api = try LoadMiniaudioApi(libPath)
+		try CheckOpaqueAbiVersion(api, "ma_device_init")
+
+		var rawCfg = api.ma_device_config_init(config.deviceType)
+		rawCfg.sampleRate = config.sampleRate
+		rawCfg.periodSizeInFrames = config.periodSizeInFrames
+		rawCfg.periodSizeInMilliseconds = config.periodSizeInMilliseconds
+		rawCfg.periods = config.periods
+		rawCfg.performanceProfile = config.performanceProfile
+		rawCfg.noPreSilencedOutputBuffer = if config.noPreSilencedOutputBuffer {
+			MA_TRUE as U8
+		} else {
+			MA_FALSE as U8
+		}
+		rawCfg.noClip = if config.noClip {
+			MA_TRUE as U8
+		} else {
+			MA_FALSE as U8
+		}
+		rawCfg.dataCallback = config.dataCallback
+		rawCfg.notificationCallback = config.notificationCallback
+		rawCfg.pUserData = config.userData
+
+		if config.deviceType == ma_device_type_playback || config.deviceType == ma_device_type_duplex {
+			rawCfg.playback.format = config.format
+			rawCfg.playback.channels = config.channels
+			rawCfg.playback.shareMode = config.shareMode
+		}
+		if config.deviceType == ma_device_type_capture ||
+				config.deviceType == ma_device_type_duplex ||
+				config.deviceType == ma_device_type_loopback {
+			rawCfg.capture.format = config.format
+			rawCfg.capture.channels = config.channels
+			rawCfg.capture.shareMode = config.shareMode
+		}
+
+		let storage = try AllocZeroed(DEVICE_STORAGE_BYTES)
+		let devPtr = storage as *ma_device
+		// SAFETY: stack local remains alive and exclusively referenced for the duration of this synchronous FFI call.
+		let res = api.ma_device_init(.None, .Some(unsafe &rawCfg), .Some(devPtr))
+		if res != MA_SUCCESS {
+			// SAFETY: pointer was allocated by ToCString/TryAlloc and is freed once after C consumers finish.
+			unsafe alloc.Free(storage)
+			try CheckResult(api, res, "ma_device_init")
+		}
+
+		.Ok(Device{
+			state: box DeviceState{ api: api; ptr: .Some(devPtr); closed: false }
+		})
+	}
+
+	fun RequirePtr(self) -> *ma_device ! MiniaudioError {
+		if self.state.closed {
+			return .Err(MiniaudioError.New(ERR_HANDLE_CLOSED, "device is already closed"))
+		}
+		match self.state.ptr {
+			.Some(p) => .Ok(p)
+			.None => .Err(MiniaudioError.New(ERR_HANDLE_CLOSED, "device handle is null"))
+		}
+	}
+
+	/// Uninitializes and frees the device. Idempotent.
+	pub fun Close(self) {
+		if self.state.closed {
+			return
+		}
+		match self.state.ptr {
+			.Some(p) => {
+				self.state.api.ma_device_uninit(.Some(p))
+				// SAFETY: pointer was allocated by ToCString/TryAlloc and is freed once after C consumers finish.
+				unsafe alloc.Free(p as *ffi.CVoid)
+			}
+			.None => {}
+		}
+		self.state.ptr = .None
+		self.state.closed = true
+	}
+
+	pub fun IsClosed(self) -> Bool {
+		self.state.closed
+	}
+
+	pub fun RawPtr(self) -> ?*ma_device {
+		if self.state.closed {
+			return .None
+		}
+		self.state.ptr
+	}
+
+	pub fun Start(self) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		CheckResult(self.state.api, self.state.api.ma_device_start(.Some(p)), "ma_device_start")
+	}
+
+	pub fun Stop(self) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		CheckResult(self.state.api, self.state.api.ma_device_stop(.Some(p)), "ma_device_stop")
+	}
+
+	pub fun IsStarted(self) -> Bool ! MiniaudioError {
+		let p = try self.RequirePtr()
+		.Ok(self.state.api.ma_device_is_started(.Some(p)) != 0)
+	}
+
+	pub fun State(self) -> ma_device_state ! MiniaudioError {
+		let p = try self.RequirePtr()
+		.Ok(self.state.api.ma_device_get_state(.Some(p)))
+	}
+
+	pub fun SetMasterVolume(self, volume: F32) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		CheckResult(
+			self.state.api,
+			self.state.api.ma_device_set_master_volume(.Some(p), volume),
+			"ma_device_set_master_volume",
+		)
+	}
+
+	pub fun MasterVolume(self) -> F32 ! MiniaudioError {
+		let p = try self.RequirePtr()
+		var vol: F32 = 0.0
+		// SAFETY: stack local remains alive and exclusively referenced for the duration of this synchronous FFI call.
+		try CheckResult(
+			self.state.api,
+			self.state.api.ma_device_get_master_volume(.Some(p), .Some(unsafe &vol)),
+			"ma_device_get_master_volume",
+		)
+		.Ok(vol)
+	}
+
+	pub fun SetMasterVolumeDb(self, gainDb: F32) -> Unit ! MiniaudioError {
+		let p = try self.RequirePtr()
+		CheckResult(
+			self.state.api,
+			self.state.api.ma_device_set_master_volume_db(.Some(p), gainDb),
+			"ma_device_set_master_volume_db",
+		)
+	}
+
+	pub fun MasterVolumeDb(self) -> F32 ! MiniaudioError {
+		let p = try self.RequirePtr()
+		var gainDb: F32 = 0.0
+		// SAFETY: stack local remains alive and exclusively referenced for the duration of this synchronous FFI call.
+		try CheckResult(
+			self.state.api,
+			self.state.api.ma_device_get_master_volume_db(.Some(p), .Some(unsafe &gainDb)),
+			"ma_device_get_master_volume_db",
+		)
+		.Ok(gainDb)
+	}
+
+	pub fun Name(self, deviceType: ma_device_type) -> String ! MiniaudioError {
+		let p = try self.RequirePtr()
+		let cap: I64 = 256
+		let buf = try AllocZeroed(cap)
+		defer {
+			// SAFETY: pointer was allocated by ToCString/TryAlloc and is freed once after C consumers finish.
+			unsafe alloc.Free(buf)
+		}
+		var outLen: USize = 0
+		// SAFETY: outLen is a valid local stack slot alive for ma_device_get_name.
+		let outLenPtr = unsafe &outLen
+		try CheckResult(
+			self.state.api,
+			self.state.api.ma_device_get_name(.Some(p), deviceType, .Some(buf as *U8), cap as USize, .Some(outLenPtr)),
+			"ma_device_get_name",
+		)
+		// Always NUL-terminate within bounds and honor the returned length.
+		let maxLen = (cap - 1) as USize
+		let n = if outLen > maxLen { maxLen } else { outLen }
+		// SAFETY: n <= cap - 1 keeps the NUL-terminator write strictly within the allocated buf capacity.
+		unsafe {
+			let bytes = buf as *U8
+			bytes[n as I64] = 0
+		}
+		// SAFETY: pointer and validated byte length refer to a live buffer owned by the native library.
+		.Ok(unsafe sffi.StringFromBytes(buf as *U8, n as I64))
+	}
+}

@@ -1,0 +1,87 @@
+// Raw `Api` low-level audio device C FFI dispatch methods.
+
+def Api {
+	pub fun ma_device_config_init(self, deviceType: ma_device_type) -> ma_device_config {
+		let f = self.maDeviceConfigInit
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(deviceType)
+	}
+
+	pub fun ma_device_init(
+		self,
+		pContext: ?*ma_context,
+		pConfig: ?*ma_device_config,
+		pDevice: ?*ma_device,
+	) -> ma_result {
+		let f = self.maDeviceInit
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pContext, pConfig, pDevice)
+	}
+
+	pub fun ma_device_uninit(self, pDevice: ?*ma_device) {
+		let f = self.maDeviceUninit
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pDevice)
+	}
+
+	pub fun ma_device_start(self, pDevice: ?*ma_device) -> ma_result {
+		let f = self.maDeviceStart
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pDevice)
+	}
+
+	pub fun ma_device_stop(self, pDevice: ?*ma_device) -> ma_result {
+		let f = self.maDeviceStop
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pDevice)
+	}
+
+	pub fun ma_device_is_started(self, pDevice: ?*ma_device) -> ma_bool32 {
+		let f = self.maDeviceIsStarted
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pDevice)
+	}
+
+	pub fun ma_device_get_state(self, pDevice: ?*ma_device) -> ma_device_state {
+		let f = self.maDeviceGetState
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pDevice)
+	}
+
+	pub fun ma_device_set_master_volume(self, pDevice: ?*ma_device, volume: F32) -> ma_result {
+		let f = self.maDeviceSetMasterVolume
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pDevice, volume)
+	}
+
+	pub fun ma_device_get_master_volume(self, pDevice: ?*ma_device, pVolume: ?*F32) -> ma_result {
+		let f = self.maDeviceGetMasterVolume
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pDevice, pVolume)
+	}
+
+	pub fun ma_device_set_master_volume_db(self, pDevice: ?*ma_device, gainDB: F32) -> ma_result {
+		let f = self.maDeviceSetMasterVolumeDb
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pDevice, gainDB)
+	}
+
+	pub fun ma_device_get_master_volume_db(self, pDevice: ?*ma_device, pGainDB: ?*F32) -> ma_result {
+		let f = self.maDeviceGetMasterVolumeDb
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pDevice, pGainDB)
+	}
+
+	pub fun ma_device_get_name(
+		self,
+		pDevice: ?*ma_device,
+		type_: ma_device_type,
+		pName: ?*U8,
+		nameCap: USize,
+		pLengthNotIncludingNullTerminator: ?*USize,
+	) -> ma_result {
+		let f = self.maDeviceGetName
+		// SAFETY: C function pointer resolved from the loaded native library matching its C ABI; caller guarantees valid handles and pointer bounds.
+		unsafe f.Call(pDevice, type_, pName, nameCap, pLengthNotIncludingNullTerminator)
+	}
+}
